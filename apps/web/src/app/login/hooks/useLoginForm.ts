@@ -119,7 +119,10 @@ export function useLoginForm(): UseLoginFormReturn {
       } catch (err: unknown) {
         let msg = 'Identifiants invalides.';
         let offline = false;
-        if (err instanceof Error) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          msg = 'Aucune connexion réseau disponible (hors-ligne). Veuillez vous connecter à Internet ou explorer en mode démo.';
+          offline = true;
+        } else if (err instanceof Error) {
           if (
             err.message.includes('Failed to fetch') ||
             err.message.includes('NetworkError') ||

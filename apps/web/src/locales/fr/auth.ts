@@ -37,6 +37,18 @@ export const frAuth = {
       noSaved: 'Aucun espace enregistré sur ce navigateur.',
       directUrlLabel: 'Lien direct de connexion :',
     },
+    connection: {
+      checking: 'Vérification du réseau...',
+      online: 'Serveur Connecté',
+      offline: 'Aucune Connexion (Hors-Ligne)',
+      apiUnreachable: 'Serveur API Injoignable',
+      offlineBannerTitle: 'Aucune Connexion Réseau Détectée',
+      offlineBannerDesc: 'Votre terminal est actuellement déconnecté (Zone blanche saharienne ou coupure internet). Les requêtes d’authentification nécessitent un accès réseau ou le mode démo local.',
+      apiUnreachableTitle: 'Serveur API Local Injoignable',
+      apiUnreachableDesc: 'Le service backend (port 3001) ne répond pas. Vérifiez que l’API est démarrée ou explorez la plateforme en mode démo interactive sans attendre.',
+      retryBtn: 'Tester la Connexion',
+      enterDemoBtn: 'Explorer en Mode Démo Hors-Ligne →',
+    },
   },
   register: {
     title: 'Créer une Organisation',

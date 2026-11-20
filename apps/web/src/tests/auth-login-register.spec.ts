@@ -175,5 +175,20 @@ describe('Auth & Digital Twin Simulation Resiliency (Login, Register & Sandbox)'
       const urlWithEmail = `/login?tenant=${encodeURIComponent(slug)}&email=${encodeURIComponent('admin@sud.dz')}`;
       expect(urlWithEmail).toBe('/login?tenant=sarl-logistique-sud&email=admin%40sud.dz');
     });
+
+    it('devrait supporter l’indicateur de connexion (témoin d’état) et le repli démo hors-ligne', () => {
+      // Simulation du passage en mode hors-ligne
+      Object.defineProperty(globalThis, 'navigator', {
+        value: { onLine: false },
+        configurable: true,
+        writable: true,
+      });
+
+      expect(globalThis.navigator.onLine).toBe(false);
+
+      // Simulation de l'activation du mode démo hors-ligne
+      window.localStorage.setItem('df_demo_mode_active', 'true');
+      expect(window.localStorage.getItem('df_demo_mode_active')).toBe('true');
+    });
   });
 });

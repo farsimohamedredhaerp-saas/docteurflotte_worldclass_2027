@@ -39,6 +39,18 @@ export const enAuth: typeof frAuth = {
       noSaved: 'No registered workspace found on this browser.',
       directUrlLabel: 'Direct login link:',
     },
+    connection: {
+      checking: 'Checking network status...',
+      online: 'Server Connected',
+      offline: 'No Connection (Offline)',
+      apiUnreachable: 'API Server Unreachable',
+      offlineBannerTitle: 'No Network Connection Detected',
+      offlineBannerDesc: 'Your device is currently disconnected (No coverage or network outage). Authentication requires network access or offline demo mode.',
+      apiUnreachableTitle: 'Local API Server Unreachable',
+      apiUnreachableDesc: 'The backend service (port 3001) is not responding. Ensure the API is running or explore the platform using interactive demo mode.',
+      retryBtn: 'Test Connection',
+      enterDemoBtn: 'Explore in Offline Demo Mode →',
+    },
   },
   register: {
     title: 'Create an Organization',

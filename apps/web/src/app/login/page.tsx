@@ -9,6 +9,7 @@ import { useI18n } from '@/lib/i18n';
 import { useLoginForm } from './hooks/useLoginForm';
 import { LoginForm } from './components/LoginForm';
 import { LoginQuickAdminCard } from './components/LoginQuickAdminCard';
+import { LoginConnectionWitness } from './components/LoginConnectionWitness';
 
 const LegacyLoginPage = dynamic(
   () => import('../_legacy/login/page.legacy').then((mod) => mod.default),
@@ -67,10 +68,16 @@ function LoginPageContent() {
           zIndex: 1,
         }}
       >
-        {/* Sélecteur souverain de langue trilingue FR / عر / EN */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
+        {/* Barre supérieure : Version plateforme & Sélecteur souverain de langue trilingue FR / عر / EN */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+          <span style={{ fontSize: '11px', color: 'var(--df-text-muted)', fontWeight: 600 }}>
+            DocteurFlotte DZ • v3.2
+          </span>
           <LanguageToggle />
         </div>
+
+        {/* Témoin d'état de la connexion (Online / Offline / API Status) */}
+        <LoginConnectionWitness onEnterDemoMode={form.handleEnterDemoMode} />
 
         <AuthHeader
           title={t('auth.login.title')}
