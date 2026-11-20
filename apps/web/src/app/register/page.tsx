@@ -5,6 +5,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { AuthHeader } from '@/components/auth/AuthHeader';
 import { LanguageToggle } from '@/components/navigation/LanguageToggle';
+import { IconBuilding } from '@/components/navigation/TechIcons';
 import { useI18n } from '@/lib/i18n';
 import { useRegisterForm } from './hooks/useRegisterForm';
 import { RegisterForm } from './components/RegisterForm';
@@ -73,6 +74,46 @@ export default function RegisterPage() {
           title={t('auth.register.title')}
           subtitle={t('auth.register.subtitle')}
         />
+
+        {/* Accès direct pour les organisations déjà enregistrées */}
+        <div
+          style={{
+            margin: '14px 0 16px 0',
+            padding: '12px 14px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(56, 189, 248, 0.08)',
+            border: '1px solid rgba(56, 189, 248, 0.25)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <IconBuilding size={14} className="text-sky-400" />
+              <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--df-text-main)' }}>
+                {t('auth.register.existingOrgBanner.title')}
+              </span>
+            </div>
+            <Link
+              href="/login"
+              style={{
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#38bdf8',
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+              }}
+            >
+              <span>{t('auth.register.existingOrgBanner.loginBtn')}</span>
+            </Link>
+          </div>
+          <p style={{ margin: 0, fontSize: '11.5px', color: 'var(--df-text-muted)' }}>
+            {t('auth.register.existingOrgBanner.subtitle')}
+          </p>
+        </div>
 
         <RegisterPlanSummary />
 

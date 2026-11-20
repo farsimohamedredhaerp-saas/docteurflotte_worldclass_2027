@@ -9,6 +9,7 @@ import {
 } from '@/components/navigation/TechIcons';
 import { useI18n } from '@/lib/i18n';
 import { UseLoginFormReturn } from '../types';
+import { SavedTenantsSelector } from './SavedTenantsSelector';
 
 interface LoginFormProps {
   form: UseLoginFormReturn;
@@ -26,6 +27,7 @@ export function LoginForm({ form }: LoginFormProps) {
     isOfflineError,
     handleSubmit,
     handleEnterDemoMode,
+    handleSelectTenant,
   } = form;
 
   const demoEnabled =
@@ -33,6 +35,12 @@ export function LoginForm({ form }: LoginFormProps) {
 
   return (
     <div>
+      <SavedTenantsSelector
+        currentTenantSlug={formData.tenantSlug}
+        onSelectTenant={(tenant) => handleSelectTenant(tenant)}
+        onClearTenant={() => setField('tenantSlug', '')}
+      />
+
       {error && (
         <div
           style={{

@@ -64,6 +64,15 @@ export function useRegisterForm(): UseRegisterFormReturn {
 
         AuthClient.saveSession(response);
 
+        // Enregistrement explicite du tenant créé pour accès rapide et partage du lien direct
+        if (response.tenant?.slug) {
+          AuthClient.recordSavedTenant({
+            name: response.tenant.name || formData.companyName.trim(),
+            slug: response.tenant.slug,
+            email: formData.adminEmail.trim().toLowerCase(),
+          });
+        }
+
         if (typeof window !== 'undefined') {
           localStorage.setItem('df_demo_mode_active', 'false');
           window.dispatchEvent(new Event('storage'));

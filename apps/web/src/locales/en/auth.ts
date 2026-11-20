@@ -27,6 +27,18 @@ export const enAuth: typeof frAuth = {
       superadminBadge: 'PLATFORM SUPERADMIN ACCOUNT',
       prefillBtn: 'Pre-fill',
     },
+    savedTenants: {
+      title: 'Registered Organizations & Recent Workspaces',
+      selectHint: 'Click to select a workspace or open its direct link',
+      prefillAction: 'Select',
+      directLink: 'Direct Link',
+      copyLink: 'Copy',
+      copied: 'Copied!',
+      activeBadge: 'Active Workspace',
+      clearSelection: 'Change',
+      noSaved: 'No registered workspace found on this browser.',
+      directUrlLabel: 'Direct login link:',
+    },
   },
   register: {
     title: 'Create an Organization',
@@ -34,6 +46,12 @@ export const enAuth: typeof frAuth = {
     alreadyAccount: 'Already have an account?',
     signIn: 'Sign in',
     backToLanding: '← Discover platform overview',
+    existingOrgBanner: {
+      title: 'Organization already created?',
+      subtitle: 'Access your dedicated workspace login portal directly.',
+      loginBtn: 'Sign in to my organization →',
+      recentSpaces: 'Recently created workspaces:',
+    },
     summary: {
       anpdpTitle: 'Law 18-07 ANPDP',
       anpdpDesc: 'Local sovereign Algerian hosting',

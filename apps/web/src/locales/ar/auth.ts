@@ -27,6 +27,18 @@ export const arAuth: typeof frAuth = {
       superadminBadge: 'حساب المسؤول العام للمنصة',
       prefillBtn: 'ملء تلقائي',
     },
+    savedTenants: {
+      title: 'المؤسسات المسجلة ومساحات العمل الحديثة',
+      selectHint: 'انقر لتحديد مساحة العمل أو فتح الرابط المباشر الخاص بها',
+      prefillAction: 'تحديد',
+      directLink: 'رابط مباشر',
+      copyLink: 'نسخ',
+      copied: 'تم النسخ!',
+      activeBadge: 'المساحة النشطة',
+      clearSelection: 'تغيير',
+      noSaved: 'لا توجد مساحة عمل مسجلة على هذا المتصفح.',
+      directUrlLabel: 'رابط تسجيل الدخول المباشر:',
+    },
   },
   register: {
     title: 'إنشاء مؤسسة جديدة',
@@ -34,6 +46,12 @@ export const arAuth: typeof frAuth = {
     alreadyAccount: 'هل لديك حساب بالفعل؟',
     signIn: 'تسجيل الدخول',
     backToLanding: '← اكتشف عرض المنصة التعريفي',
+    existingOrgBanner: {
+      title: 'هل مؤسستكم مسجلة بالفعل؟',
+      subtitle: 'الولوج مباشرة إلى بوابة تسجيل الدخول المخصصة لمساحتكم.',
+      loginBtn: 'تسجيل الدخول إلى المؤسسة ←',
+      recentSpaces: 'المساحات المنشأة مؤخراً:',
+    },
     summary: {
       anpdpTitle: 'القانون 18-07 ANPDP',
       anpdpDesc: 'استضافة سيادية محلية في الجزائر',

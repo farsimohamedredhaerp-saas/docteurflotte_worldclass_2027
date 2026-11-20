@@ -15,7 +15,7 @@ const LegacyLoginPage = dynamic(
   { ssr: false }
 );
 
-export default function LoginPage() {
+function LoginPageContent() {
   // En production, l'ancienne page de login (qui embarque un raccourci admin) n'est jamais servie.
   const isRefactorEnabled =
     process.env.NODE_ENV === 'production' || process.env.NEXT_PUBLIC_FF_REFACTOR_LOGIN !== 'false';
@@ -117,5 +117,29 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div
+          style={{
+            minHeight: '100vh',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'var(--df-bg-base)',
+            color: 'var(--df-text-muted)',
+            fontSize: '13px',
+          }}
+        >
+          <span>Chargement du portail de connexion...</span>
+        </div>
+      }
+    >
+      <LoginPageContent />
+    </React.Suspense>
   );
 }

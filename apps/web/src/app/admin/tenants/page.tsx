@@ -1,10 +1,18 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { AuthClient } from '../../../lib/api-auth';
 import { PlatformAdminClient } from '../../../lib/api-platform-admin';
 import { PlatformTenant } from '@docteurflotte/contracts';
-import { IconRefreshCw, IconX } from '../../../components/navigation/TechIcons';
+import {
+  IconBuilding,
+  IconCheck,
+  IconCopy,
+  IconExternalLink,
+  IconRefreshCw,
+  IconX,
+} from '../../../components/navigation/TechIcons';
 
 export default function AdminTenantsPage() {
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
@@ -13,6 +21,7 @@ export default function AdminTenantsPage() {
   const [selectedTenant, setSelectedTenant] = useState<PlatformTenant | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [copiedModalSlug, setCopiedModalSlug] = useState(false);
 
   // Filter & Search
   const [searchTerm, setSearchTerm] = useState('');
@@ -271,21 +280,45 @@ export default function AdminTenantsPage() {
                     {t.contact_email}
                   </td>
                   <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                    <button
-                      onClick={() => setSelectedTenant(t)}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '6px',
-                        backgroundColor: 'var(--df-bg-surface-2)',
-                        border: '1px solid var(--df-border-subtle)',
-                        color: 'var(--df-text-main)',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Modifier
-                    </button>
+                    <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center', justifyContent: 'flex-end' }}>
+                      <Link
+                        href={`/login?tenant=${encodeURIComponent(t.slug)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Ouvrir le portail de connexion pour ${t.name}`}
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                          backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                          border: '1px solid rgba(56, 189, 248, 0.3)',
+                          color: '#38bdf8',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <IconExternalLink size={12} />
+                        <span>Lien Login</span>
+                      </Link>
+                      <button
+                        onClick={() => setSelectedTenant(t)}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          backgroundColor: 'var(--df-bg-surface-2)',
+                          border: '1px solid var(--df-border-subtle)',
+                          color: 'var(--df-text-main)',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Modifier
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -337,6 +370,104 @@ export default function AdminTenantsPage() {
                 {successMsg}
               </div>
             )}
+
+            {/* Portail & Lien de Connexion Dédié à l’Organisation */}
+            <div
+              style={{
+                marginBottom: '18px',
+                padding: '14px',
+                borderRadius: '10px',
+                backgroundColor: 'rgba(56, 189, 248, 0.08)',
+                border: '1px solid rgba(56, 189, 248, 0.25)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <IconBuilding size={14} className="text-sky-400" />
+                  <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--df-text-main)' }}>
+                    Lien Direct de Connexion Tenant
+                  </span>
+                </div>
+                <span className="df-mono" style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 600 }}>
+                  slug: {selectedTenant.slug}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  readOnly
+                  value={`${typeof window !== 'undefined' ? window.location.origin : ''}/login?tenant=${encodeURIComponent(selectedTenant.slug)}`}
+                  style={{
+                    flex: 1,
+                    padding: '8px 12px',
+                    borderRadius: '6px',
+                    backgroundColor: 'var(--df-bg-surface-2)',
+                    border: '1px solid var(--df-border-subtle)',
+                    color: 'var(--df-text-main)',
+                    fontSize: '12px',
+                    fontFamily: 'monospace',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window !== 'undefined') {
+                      const url = `${window.location.origin}/login?tenant=${encodeURIComponent(selectedTenant.slug)}`;
+                      navigator.clipboard.writeText(url).then(() => {
+                        setCopiedModalSlug(true);
+                        setTimeout(() => setCopiedModalSlug(false), 2000);
+                      });
+                    }
+                  }}
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: '6px',
+                    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                    color: '#38bdf8',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {copiedModalSlug ? <IconCheck size={13} className="text-emerald-400" /> : <IconCopy size={13} />}
+                  <span>{copiedModalSlug ? 'Copié !' : 'Copier'}</span>
+                </button>
+                <Link
+                  href={`/login?tenant=${encodeURIComponent(selectedTenant.slug)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: '6px',
+                    backgroundColor: 'var(--df-bg-surface-2)',
+                    border: '1px solid var(--df-border-subtle)',
+                    color: 'var(--df-text-main)',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <IconExternalLink size={13} />
+                  <span>Ouvrir</span>
+                </Link>
+              </div>
+              <p style={{ margin: 0, fontSize: '11px', color: 'var(--df-text-muted)' }}>
+                Transmettez cette URL aux utilisateurs de l’organisation pour pré-remplir automatiquement leur identifiant d’espace.
+              </p>
+            </div>
 
             <form onSubmit={handleUpdateTenant} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>

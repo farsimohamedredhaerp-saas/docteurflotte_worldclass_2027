@@ -16,5 +16,6 @@ export interface UseLoginFormReturn {
   handleSubmit: (e: React.FormEvent) => Promise<void>;
   handleQuickFillAdmin: () => void;
   handleEnterDemoMode: () => void;
+  handleSelectTenant: (tenant: { slug: string; email?: string }) => void;
 }
 

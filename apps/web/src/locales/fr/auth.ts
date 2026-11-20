@@ -25,6 +25,18 @@ export const frAuth = {
       superadminBadge: 'COMPTE SUPERADMIN PLATEFORME',
       prefillBtn: 'Pré-remplir',
     },
+    savedTenants: {
+      title: 'Organisations Enregistrées & Espaces Récents',
+      selectHint: 'Cliquez pour sélectionner un espace ou ouvrir son lien direct',
+      prefillAction: 'Sélectionner',
+      directLink: 'Lien Direct',
+      copyLink: 'Copier',
+      copied: 'Copié !',
+      activeBadge: 'Espace Actif',
+      clearSelection: 'Changer',
+      noSaved: 'Aucun espace enregistré sur ce navigateur.',
+      directUrlLabel: 'Lien direct de connexion :',
+    },
   },
   register: {
     title: 'Créer une Organisation',
@@ -32,6 +44,12 @@ export const frAuth = {
     alreadyAccount: 'Déjà un compte ?',
     signIn: 'Se connecter',
     backToLanding: '← Découvrir la présentation de la plateforme',
+    existingOrgBanner: {
+      title: 'Organisation déjà créée ?',
+      subtitle: 'Accédez directement au portail de connexion de votre espace.',
+      loginBtn: 'Se connecter à mon organisation →',
+      recentSpaces: 'Espaces récemment créés :',
+    },
     summary: {
       anpdpTitle: 'Loi 18-07 ANPDP',
       anpdpDesc: 'Hébergement local DZ',

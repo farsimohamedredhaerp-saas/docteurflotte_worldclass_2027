@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { IconSliders, IconFileText } from '@/components/navigation/TechIcons';
+import Link from 'next/link';
+import { IconSliders, IconFileText, IconExternalLink } from '@/components/navigation/TechIcons';
 import type { TenantSubscription } from '../types';
 
 interface TenantsSubscriptionsTableProps {
@@ -123,7 +124,31 @@ export function TenantsSubscriptionsTable({
                     <div style={{ fontSize: '0.68rem', color: 'var(--df-text-muted)' }}>{sub.paymentTerms}</div>
                   </td>
                   <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
-                    <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
+                    <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end', alignItems: 'center' }}>
+                      {sub.tenantSlug && (
+                        <Link
+                          href={`/login?tenant=${encodeURIComponent(sub.tenantSlug)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`Ouvrir le portail de connexion de ${sub.tenantName}`}
+                          style={{
+                            padding: '4px 8px',
+                            borderRadius: '5px',
+                            background: 'rgba(56, 189, 248, 0.15)',
+                            border: '1px solid rgba(56, 189, 248, 0.35)',
+                            color: '#38bdf8',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            textDecoration: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <IconExternalLink size={12} />
+                          Login
+                        </Link>
+                      )}
                       <button
                         type="button"
                         onClick={() => onNegotiate(sub)}

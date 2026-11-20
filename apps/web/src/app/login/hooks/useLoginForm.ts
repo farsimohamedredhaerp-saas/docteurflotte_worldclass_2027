@@ -1,23 +1,42 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useCallback, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { AuthClient } from '@/lib/api-auth';
 import { LoginFormData, UseLoginFormReturn } from '../types';
 
 export function useLoginForm(): UseLoginFormReturn {
   const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Extraction des paramètres d'URL pour le lien direct vers le portail tenant (?tenant=slug ou ?tenantSlug=slug)
+  const initialTenantParam = searchParams?.get('tenant') || searchParams?.get('tenantSlug') || '';
+  const initialEmailParam = searchParams?.get('email') || '';
 
   const [formData, setFormData] = useState<LoginFormData>({
-    email: '',
+    email: initialEmailParam,
     password: '',
-    tenantSlug: '',
+    tenantSlug: initialTenantParam,
     rememberMe: true,
   });
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isOfflineError, setIsOfflineError] = useState(false);
+
+  // Synchronisation dynamique si les paramètres de recherche de l'URL changent
+  useEffect(() => {
+    const currentTenantParam = searchParams?.get('tenant') || searchParams?.get('tenantSlug');
+    const currentEmailParam = searchParams?.get('email');
+
+    if (currentTenantParam !== null && currentTenantParam !== undefined) {
+      setFormData((prev) => ({
+        ...prev,
+        tenantSlug: currentTenantParam,
+        email: currentEmailParam || prev.email,
+      }));
+    }
+  }, [searchParams]);
 
   const setField = useCallback((field: keyof LoginFormData, value: string | boolean) => {
     setFormData((prev) => {
@@ -38,6 +57,16 @@ export function useLoginForm(): UseLoginFormReturn {
 
   const toggleShowPassword = useCallback(() => {
     setShowPassword((prev) => !prev);
+  }, []);
+
+  const handleSelectTenant = useCallback((tenant: { slug: string; email?: string }) => {
+    setFormData((prev) => ({
+      ...prev,
+      tenantSlug: tenant.slug,
+      email: tenant.email || prev.email,
+    }));
+    setError(null);
+    setIsOfflineError(false);
   }, []);
 
   const handleQuickFillAdmin = useCallback(() => {
@@ -123,6 +152,7 @@ export function useLoginForm(): UseLoginFormReturn {
     handleSubmit,
     handleQuickFillAdmin,
     handleEnterDemoMode,
+    handleSelectTenant,
   };
 }
 

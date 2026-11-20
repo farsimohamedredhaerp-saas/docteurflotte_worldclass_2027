@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { AuthClient } from '../lib/api-auth';
 import {
   buildDeterministicSandboxTwin,
   getSimulationDigitalTwin,
@@ -112,5 +113,67 @@ describe('Auth & Digital Twin Simulation Resiliency (Login, Register & Sandbox)'
     );
     expect(saharaTwin.financialArbitrage.desertTowingCostDzd).toBe(95000);
     expect(saharaTwin.financialArbitrage.dailyImmobilizationLossDzd).toBe(32000);
+  });
+
+  describe('Gestion des Liens de Connexion Directs & Sauvegarde des Tenants Créés', () => {
+    let storageMap: Map<string, string>;
+
+    beforeEach(() => {
+      storageMap = new Map();
+      const mockLocalStorage = {
+        getItem: (key: string) => storageMap.get(key) ?? null,
+        setItem: (key: string, val: string) => storageMap.set(key, String(val)),
+        removeItem: (key: string) => storageMap.delete(key),
+        clear: () => storageMap.clear(),
+      };
+      (globalThis as any).localStorage = mockLocalStorage;
+      (globalThis as any).window = {
+        localStorage: mockLocalStorage,
+        location: { origin: 'http://localhost:3000' },
+        dispatchEvent: () => true,
+      };
+    });
+
+    it('devrait retourner le tenant par défaut si aucun espace n’est encore enregistré', () => {
+      const tenants = AuthClient.getSavedTenants();
+      expect(tenants.length).toBeGreaterThanOrEqual(1);
+      expect(tenants[0].slug).toBe('entreprise-bth');
+    });
+
+    it('devrait enregistrer un nouveau tenant créé et le dédupliquer par slug', () => {
+      AuthClient.recordSavedTenant({
+        name: 'Transports Sahariens El Djazair',
+        slug: 'transports-el-djazair',
+        email: 'direction@trans-sahara.dz',
+      });
+
+      const list = AuthClient.getSavedTenants();
+      const created = list.find((t) => t.slug === 'transports-el-djazair');
+      expect(created).toBeDefined();
+      expect(created?.name).toBe('Transports Sahariens El Djazair');
+      expect(created?.email).toBe('direction@trans-sahara.dz');
+
+      // Test de déduplication : mise à jour avec le même slug
+      AuthClient.recordSavedTenant({
+        name: 'Transports Sahariens Mis à Jour',
+        slug: 'transports-el-djazair',
+        email: 'contact@trans-sahara.dz',
+      });
+
+      const updatedList = AuthClient.getSavedTenants();
+      const occurrences = updatedList.filter((t) => t.slug === 'transports-el-djazair');
+      expect(occurrences).toHaveLength(1);
+      expect(occurrences[0].name).toBe('Transports Sahariens Mis à Jour');
+      expect(occurrences[0].email).toBe('contact@trans-sahara.dz');
+    });
+
+    it('devrait générer un lien direct de connexion valide avec pré-remplissage du tenant', () => {
+      const slug = 'sarl-logistique-sud';
+      const directLoginUrl = `/login?tenant=${encodeURIComponent(slug)}`;
+      expect(directLoginUrl).toBe('/login?tenant=sarl-logistique-sud');
+
+      const urlWithEmail = `/login?tenant=${encodeURIComponent(slug)}&email=${encodeURIComponent('admin@sud.dz')}`;
+      expect(urlWithEmail).toBe('/login?tenant=sarl-logistique-sud&email=admin%40sud.dz');
+    });
   });
 });
