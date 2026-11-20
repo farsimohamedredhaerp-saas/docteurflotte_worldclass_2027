@@ -132,6 +132,7 @@ export function useI18n(initialPreferredLocale?: string) {
   return {
     t,
     locale: currentLocale,
+    dir: (currentLocale === 'ar' ? 'rtl' : 'ltr') as 'rtl' | 'ltr',
     isRtl: currentLocale === 'ar',
     formatCurrency,
     formatDate,

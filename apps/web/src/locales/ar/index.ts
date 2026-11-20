@@ -2,6 +2,7 @@ import { arCommon } from './common';
 import { arNavigation } from './navigation';
 import { arDvir } from './dvir';
 import { arDigitalTwin } from './digital-twin';
+import { arDecisions } from './decisions';
 import type { masterFrSchema } from '../fr';
 
 export const masterArSchema = {
@@ -9,7 +10,7 @@ export const masterArSchema = {
   navigation: arNavigation,
   dvir: arDvir,
   digitalTwin: arDigitalTwin,
+  decisions: arDecisions,
 } satisfies typeof masterFrSchema;
 
-export { arCommon, arNavigation, arDvir, arDigitalTwin };
-
+export { arCommon, arNavigation, arDvir, arDigitalTwin, arDecisions };

@@ -18,6 +18,13 @@ describe('currency-formatter', () => {
       expect(formatted).toContain('€');
     });
 
+    it('formate correctement en arabe avec chiffres occidentaux forcés (0-9)', () => {
+      const formatted = formatCurrency(18500, 'DZD', 'ar');
+      expect(formatted).toBeDefined();
+      expect(formatted).toMatch(/18[.\s,]*500/);
+      expect(/[٠١٢٣٤٥٦٧٨٩]/.test(formatted)).toBe(false);
+    });
+
     it('gère les valeurs à zéro sans crash', () => {
       const formatted = formatCurrency(0, 'DZD', 'fr-DZ');
       expect(formatted).toBeDefined();

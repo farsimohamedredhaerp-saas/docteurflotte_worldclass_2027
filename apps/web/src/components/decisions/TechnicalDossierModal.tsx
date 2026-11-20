@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import { ErpExportFormat, ALGERIA_FISCAL_RATES } from '@docteurflotte/contracts';
+import { useI18n } from '@/lib/i18n';
+import { formatDzd, formatNumber } from '@/lib/formatters';
 
 export interface TechnicalDossierModalProps {
   isOpen: boolean;
@@ -26,6 +28,7 @@ export interface TechnicalDossierModalProps {
 }
 
 export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: TechnicalDossierModalProps) {
+  const { t, locale, dir } = useI18n();
   const [selectedFormat, setSelectedFormat] = useState<ErpExportFormat>(ErpExportFormat.PC_COMPTA_CSV);
   const [downloadSuccess, setDownloadSuccess] = useState<string | null>(null);
 
@@ -128,12 +131,18 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
-    setDownloadSuccess(`Export ${format} téléchargé avec succès (${filename})`);
+    setDownloadSuccess(
+      t('decisions.dossier.exportSuccess', {
+        format,
+        filename,
+      }),
+    );
     setTimeout(() => setDownloadSuccess(null), 4000);
   };
 
   return (
     <div
+      dir={dir}
       style={{
         position: 'fixed',
         top: 0,
@@ -174,14 +183,18 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
         >
           <div>
             <h3 style={{ margin: 0, fontSize: '18px', color: '#0F172A', fontWeight: 600 }}>
-              Dossier d'Expertise Technique & Traçabilité Carburant
+              {t('decisions.dossier.modalTitle')}
             </h3>
             <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
-              Réf : {dossier.dossierReference} · Immatriculation : {dossier.vehiclePlate}
+              {t('decisions.dossier.refLabel')}{' '}
+              <bdi dir="ltr" className="df-number-isolated font-mono">{dossier.dossierReference}</bdi> ·{' '}
+              {t('decisions.dossier.plateLabel')}{' '}
+              <bdi dir="ltr" className="df-number-isolated font-mono">{dossier.vehiclePlate}</bdi>
             </div>
           </div>
           <button
             onClick={onClose}
+            aria-label={t('common.actions.close')}
             style={{
               background: 'none',
               border: 'none',
@@ -209,31 +222,50 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
             }}
           >
             <div>
-              <div style={{ fontSize: '11px', color: '#991B1B', fontWeight: 600 }}>PERTE NETTE CONFIRMÉE</div>
+              <div style={{ fontSize: '11px', color: '#991B1B', fontWeight: 600 }}>
+                {t('decisions.dossier.netLossConfirmed')}
+              </div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: '#B91C1C' }}>
-                {dossier.netSiphonedVolumeLiters} Litres
+                <bdi dir="ltr" className="df-number-isolated font-mono">
+                  {formatNumber(dossier.netSiphonedVolumeLiters, locale)}
+                </bdi>{' '}
+                {t('common.units.liters')}
               </div>
               <div style={{ fontSize: '11px', color: '#7F1D1D', marginTop: '2px' }}>
-                (Dévers compensé: {dossier.apparentSlopeDropLiters} L)
+                {t('decisions.dossier.slopeCompensated', {
+                  volume: formatNumber(dossier.apparentSlopeDropLiters, locale),
+                })}
               </div>
             </div>
 
             <div>
-              <div style={{ fontSize: '11px', color: '#991B1B', fontWeight: 600 }}>PRÉJUDICE FINANCIER EN DINARS</div>
+              <div style={{ fontSize: '11px', color: '#991B1B', fontWeight: 600 }}>
+                {t('decisions.dossier.financialPrejudice')}
+              </div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: '#B91C1C' }}>
-                {dossier.financialPrejudiceDzd.toLocaleString('fr-DZ')} DZD
+                <bdi dir="ltr" className="df-number-isolated font-mono">
+                  {formatDzd(dossier.financialPrejudiceDzd, locale)}
+                </bdi>
               </div>
               <div style={{ fontSize: '11px', color: '#7F1D1D', marginTop: '2px' }}>
-                Barème officiel: {dossier.fuelUnitPriceDzd.toFixed(2)} DZD/L
+                {t('decisions.dossier.officialPriceRate', {
+                  price: formatNumber(dossier.fuelUnitPriceDzd, locale),
+                })}
               </div>
             </div>
 
             <div>
-              <div style={{ fontSize: '11px', color: '#991B1B', fontWeight: 600 }}>LOCALISATION & PENTE</div>
+              <div style={{ fontSize: '11px', color: '#991B1B', fontWeight: 600 }}>
+                {t('decisions.dossier.locationAndSlope')}
+              </div>
               <div style={{ fontSize: '14px', fontWeight: 600, color: '#111827', marginTop: '2px' }}>
-                {dossier.wilayaName} ({dossier.wilayaCode})
+                {dossier.wilayaName} (<bdi dir="ltr" className="df-number-isolated font-mono">{dossier.wilayaCode}</bdi>)
               </div>
-              <div style={{ fontSize: '12px', color: '#4B5563' }}>Pente Valhalla: {dossier.roadGradePercent}%</div>
+              <div style={{ fontSize: '12px', color: '#4B5563' }}>
+                {t('decisions.dossier.valhallaSlope', {
+                  grade: formatNumber(dossier.roadGradePercent, locale),
+                })}
+              </div>
             </div>
           </div>
 
@@ -250,9 +282,11 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
             }}
           >
             <div style={{ fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
-              EMPREINTE D'INTÉGRITÉ NUMÉRIQUE DU DOSSIER (SHA-256) :
+              {t('decisions.dossier.digitalIntegritySha')}
             </div>
-            <div style={{ color: '#0369A1' }}>{dossier.integritySha256}</div>
+            <div dir="ltr" className="df-number-isolated" style={{ color: '#0369A1' }}>
+              {dossier.integritySha256}
+            </div>
           </div>
 
           {/* Message de confirmation de téléchargement */}
@@ -282,7 +316,7 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
             }}
           >
             <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', color: '#0F172A' }}>
-              Export Direct vers ERP & Comptabilité Algérienne :
+              {t('decisions.dossier.erpExportTitle')}
             </h4>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               <button
@@ -298,7 +332,7 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
                   cursor: 'pointer',
                 }}
               >
-                Exporter PC Compta (CSV SCF)
+                {t('decisions.dossier.exportPcCompta')}
               </button>
 
               <button
@@ -314,7 +348,7 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
                   cursor: 'pointer',
                 }}
               >
-                Exporter Sage 100 (CSV)
+                {t('decisions.dossier.exportSage')}
               </button>
 
               <button
@@ -330,7 +364,7 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
                   cursor: 'pointer',
                 }}
               >
-                Exporter Odoo Fleet (JSON)
+                {t('decisions.dossier.exportOdoo')}
               </button>
 
               <button
@@ -346,7 +380,7 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
                   cursor: 'pointer',
                 }}
               >
-                Exporter SAP PM (JSON)
+                {t('decisions.dossier.exportSap')}
               </button>
             </div>
           </div>
@@ -364,7 +398,7 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
           }}
         >
           <span style={{ fontSize: '11px', color: '#64748B' }}>
-            Conforme Loi 18-07 ANPDP & Barème Naftal DGI
+            {t('decisions.dossier.complianceBadge')}
           </span>
           <div style={{ display: 'flex', gap: '10px' }}>
             <button
@@ -380,7 +414,7 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
                 cursor: 'pointer',
               }}
             >
-              Imprimer le Dossier (PDF)
+              {t('decisions.dossier.printPdf')}
             </button>
             <button
               onClick={onClose}
@@ -395,7 +429,7 @@ export function TechnicalDossierModal({ isOpen, onClose, dossier, vatRate }: Tec
                 cursor: 'pointer',
               }}
             >
-              Fermer
+              {t('decisions.dossier.close')}
             </button>
           </div>
         </div>

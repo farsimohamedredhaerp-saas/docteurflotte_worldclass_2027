@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { TelemetryTier, TELEMETRY_TIER_CAPABILITIES } from '@docteurflotte/contracts';
+import { useI18n } from '../../lib/i18n';
+import { formatNumber } from '../../lib/formatters';
 
 export interface VehicleMapMarker {
   id: string;
@@ -26,6 +28,7 @@ export interface AlgerianCorridor {
   code: string;
   nameFr: string;
   nameAr: string;
+  nameEn: string;
   lengthKm: number;
   keyStops: string[];
   climateRisk: 'HIGH_HEAT_SAND' | 'MOUNTAIN_PASSES' | 'COASTAL_HUMIDITY';
@@ -37,6 +40,7 @@ export const ALGERIA_MAJOR_CORRIDORS: AlgerianCorridor[] = [
     code: 'RN1',
     nameFr: 'Axe Transsaharien Nord-Sud (Alger — Tamanrasset)',
     nameAr: 'الطريق الوطني رقم 1 — العابر للصحراء',
+    nameEn: 'Trans-Saharan North-South Corridor (Algiers — Tamanrasset)',
     lengthKm: 2300,
     keyStops: ['Alger (16)', 'Blida / Chiffa (09)', 'Médéa (26)', 'Djelfa (17)', 'Ghardaïa (47)', 'In Salah (53)', 'Tamanrasset (11)'],
     climateRisk: 'HIGH_HEAT_SAND',
@@ -46,6 +50,7 @@ export const ALGERIA_MAJOR_CORRIDORS: AlgerianCorridor[] = [
     code: 'A1',
     nameFr: 'Autoroute Est-Ouest (Frontière Maroc — Frontière Tunisie)',
     nameAr: 'الطريق السيار شرق-غرب',
+    nameEn: 'East-West Highway (Morocco Border — Tunisia Border)',
     lengthKm: 1216,
     keyStops: ['Tlemcen (13)', 'Oran (31)', 'Chlef (02)', 'Alger (16)', 'Bouira (10)', 'Sétif (19)', 'Constantine (25)', 'Annaba (23)'],
     climateRisk: 'MOUNTAIN_PASSES',
@@ -55,6 +60,7 @@ export const ALGERIA_MAJOR_CORRIDORS: AlgerianCorridor[] = [
     code: 'RN3',
     nameFr: 'Axe Pétrochimique & Minier (Skikda — Hassi Messaoud — Illizi)',
     nameAr: 'الطريق الوطني رقم 3 — محور حاسي مسعود',
+    nameEn: 'Petrochemical & Energy Corridor (Skikda — Hassi Messaoud — Illizi)',
     lengthKm: 1100,
     keyStops: ['Skikda (21)', 'Constantine (25)', 'Batna (05)', 'Biskra (07)', 'Touggourt (55)', 'Ouargla (30)', 'Illizi (33)'],
     climateRisk: 'HIGH_HEAT_SAND',
@@ -64,6 +70,7 @@ export const ALGERIA_MAJOR_CORRIDORS: AlgerianCorridor[] = [
     code: 'RN6',
     nameFr: 'Axe Ouest Saharien (Oran — Béchar — Adrar — Tindouf)',
     nameAr: 'الطريق الوطني رقم 6 — الجنوب الغربي',
+    nameEn: 'Southwestern Saharan Corridor (Oran — Béchar — Adrar — Tindouf)',
     lengthKm: 1450,
     keyStops: ['Oran (31)', 'Mascara (29)', 'Saïda (20)', 'Béchar (08)', 'Béni Abbès (52)', 'Adrar (01)'],
     climateRisk: 'HIGH_HEAT_SAND',
@@ -81,9 +88,51 @@ export function MapLibreCorridorsMap({
   onSelectVehicle,
   selectedVehicleId,
 }: MapLibreCorridorsMapProps) {
+  const { t, locale, isRtl } = useI18n();
   const [activeCorridorId, setActiveCorridorId] = useState<string>('corridor-rn1');
   const [filterTier, setFilterTier] = useState<TelemetryTier | 'ALL'>('ALL');
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleMapMarker | null>(null);
+
+  const getCorridorName = (c: AlgerianCorridor) => {
+    if (locale === 'ar') return c.nameAr;
+    if (locale === 'en') return c.nameEn;
+    return c.nameFr;
+  };
+
+  const getTierLabel = (tier: TelemetryTier | 'ALL') => {
+    if (tier === 'ALL') {
+      return locale === 'ar' ? 'كل المركبات' : locale === 'en' ? 'All Assets' : 'Tous les Actifs';
+    }
+    if (tier === TelemetryTier.MODE_2_CAN_J1939) {
+      return locale === 'ar' ? 'المستوى 2 (CAN)' : locale === 'en' ? 'Tier 2 (CAN)' : 'Mode 2 (CAN)';
+    }
+    if (tier === TelemetryTier.MODE_1_GNSS) {
+      return locale === 'ar' ? 'المستوى 1 (GPS)' : locale === 'en' ? 'Tier 1 (GPS)' : 'Mode 1 (GPS)';
+    }
+    return locale === 'ar' ? 'المستوى 0 (DVIR)' : locale === 'en' ? 'Tier 0 (DVIR)' : 'Mode 0 (DVIR)';
+  };
+
+  const getRiskLabel = (risk: string) => {
+    if (risk === 'HIGH_HEAT_SAND') {
+      return locale === 'ar'
+        ? 'حرارة قصوى ورمال صحراوية'
+        : locale === 'en'
+        ? 'Extreme Heat & Saharan Dust'
+        : 'Canicule & Silice Saharienne';
+    }
+    if (risk === 'MOUNTAIN_PASSES') {
+      return locale === 'ar'
+        ? 'ممرات جبلية ومنحدرات'
+        : locale === 'en'
+        ? 'Mountain Passes & Inclines'
+        : 'Cols Montagneux & Dévers';
+    }
+    return locale === 'ar'
+      ? 'رطوبة ساحلية وزحام حضري'
+      : locale === 'en'
+      ? 'Coastal Humidity & Urban Idle'
+      : 'Humidité Côtière & Ralenti Urbain';
+  };
 
   // Exemple de véhicules par défaut si non fournis
   const displayVehicles = useMemo(() => {
@@ -219,7 +268,9 @@ export function MapLibreCorridorsMap({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--df-text-main)' }}>Corridor Logistique :</span>
+          <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--df-text-main)' }}>
+            {locale === 'ar' ? 'المحور اللوجستي :' : locale === 'en' ? 'Logistics Corridor:' : 'Corridor Logistique :'}
+          </span>
           <select
             value={activeCorridorId}
             onChange={(e) => setActiveCorridorId(e.target.value)}
@@ -235,14 +286,16 @@ export function MapLibreCorridorsMap({
           >
             {ALGERIA_MAJOR_CORRIDORS.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.code} — {c.nameFr}
+                {c.code} — {getCorridorName(c)}
               </option>
             ))}
           </select>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: '13px', color: 'var(--df-text-muted)', fontWeight: 500 }}>Palier Matériel :</span>
+          <span style={{ fontSize: '13px', color: 'var(--df-text-muted)', fontWeight: 500 }}>
+            {locale === 'ar' ? 'المستوى التقني :' : locale === 'en' ? 'Telemetry Tier:' : 'Palier Matériel :'}
+          </span>
           {(['ALL', TelemetryTier.MODE_2_CAN_J1939, TelemetryTier.MODE_1_GNSS, TelemetryTier.MODE_0_DECLARATIVE] as const).map(
             (t) => {
               const isSelected = filterTier === t;
@@ -261,7 +314,7 @@ export function MapLibreCorridorsMap({
                     color: isSelected ? 'var(--df-accent-blue)' : 'var(--df-text-secondary)',
                   }}
                 >
-                  {t === 'ALL' ? 'Tous les Actifs' : t === TelemetryTier.MODE_2_CAN_J1939 ? 'Mode 2 (CAN)' : t === TelemetryTier.MODE_1_GNSS ? 'Mode 1 (GPS)' : 'Mode 0 (DVIR)'}
+                  {getTierLabel(t)}
                 </button>
               );
             },
@@ -296,13 +349,22 @@ export function MapLibreCorridorsMap({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', zIndex: 10 }}>
             <div>
               <div style={{ color: '#38BDF8', fontSize: '12px', fontWeight: 600, letterSpacing: '0.05em' }}>
-                MAPLIBRE SOUVERAINE · RÉSEAU ROUTIER ALGORITHMIQUE DES 58 WILAYAS
+                {locale === 'ar'
+                  ? 'خريطة سيادية · شبكة المحاور اللوجستية للـ 58 ولاية'
+                  : locale === 'en'
+                  ? 'SOVEREIGN MAPLIBRE · 58 WILAYAS LOGISTIC NETWORK'
+                  : 'MAPLIBRE SOUVERAINE · RÉSEAU ROUTIER ALGORITHMIQUE DES 58 WILAYAS'}
               </div>
               <h3 style={{ color: '#F8FAFC', margin: '4px 0 0 0', fontSize: '18px' }}>
-                {activeCorridor.nameFr}
+                {getCorridorName(activeCorridor)}
               </h3>
               <div style={{ color: '#94A3B8', fontSize: '12px', marginTop: '2px' }}>
-                Longueur: {activeCorridor.lengthKm.toLocaleString()} km · Risque: {activeCorridor.climateRisk === 'HIGH_HEAT_SAND' ? 'Canicule & Silice Saharienne' : 'Cols Montagneux & Dévers'}
+                {locale === 'ar' ? 'المسافة :' : locale === 'en' ? 'Length:' : 'Longueur :'}{' '}
+                <bdi dir="ltr" className="df-number-isolated">
+                  {formatNumber(activeCorridor.lengthKm, locale)} km
+                </bdi>{' '}
+                · {locale === 'ar' ? 'المخاطر المناخية :' : locale === 'en' ? 'Climate Risk:' : 'Risque :'}{' '}
+                {getRiskLabel(activeCorridor.climateRisk)}
               </div>
             </div>
 
@@ -317,7 +379,11 @@ export function MapLibreCorridorsMap({
                 border: '1px solid #059669',
               }}
             >
-              100% Hors-Ligne · Loi 18-07 ANPDP
+              {locale === 'ar'
+                ? '100% دون اتصال · القانون 18-07'
+                : locale === 'en'
+                ? '100% Offline · Law 18-07 ANPDP'
+                : '100% Hors-Ligne · Loi 18-07 ANPDP'}
             </span>
           </div>
 
@@ -464,8 +530,17 @@ export function MapLibreCorridorsMap({
               color: '#64748B',
             }}
           >
-            <span>Topographie Valhalla : Compensation dynamique de pente & altitude active</span>
-            <span>{filteredVehicles.length} véhicule(s) supervisé(s)</span>
+            <span>
+              {locale === 'ar'
+                ? 'طوبوغرافيا فالهالا: تعويض ديناميكي للانحدار والارتفاع نشط'
+                : locale === 'en'
+                ? 'Valhalla Topography: Dynamic slope & altitude compensation active'
+                : 'Topographie Valhalla : Compensation dynamique de pente & altitude active'}
+            </span>
+            <span>
+              <bdi dir="ltr" className="df-number-isolated font-mono">{formatNumber(filteredVehicles.length, locale)}</bdi>{' '}
+              {locale === 'ar' ? 'مركبة مراقبة' : locale === 'en' ? 'monitored vehicle(s)' : 'véhicule(s) supervisé(s)'}
+            </span>
           </div>
         </div>
 
@@ -486,7 +561,9 @@ export function MapLibreCorridorsMap({
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
-                  <h4 style={{ margin: 0, fontSize: '16px', color: 'var(--df-text-main)' }}>{selectedVehicle.plate}</h4>
+                  <h4 style={{ margin: 0, fontSize: '16px', color: 'var(--df-text-main)' }}>
+                    <bdi dir="ltr" className="df-number-isolated font-mono">{selectedVehicle.plate}</bdi>
+                  </h4>
                   <div style={{ fontSize: '13px', color: 'var(--df-text-secondary)', marginTop: '2px' }}>
                     {selectedVehicle.brandModel}
                   </div>
@@ -500,6 +577,7 @@ export function MapLibreCorridorsMap({
                     color: 'var(--df-text-muted)',
                     cursor: 'pointer',
                   }}
+                  aria-label={t('common.actions.close')}
                 >
                   &times;
                 </button>
@@ -538,30 +616,38 @@ export function MapLibreCorridorsMap({
                 }}
               >
                 <div style={{ backgroundColor: 'var(--df-bg-surface-2)', padding: '10px', borderRadius: 'var(--df-radius-sm)' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>Chauffeur (Loi 18-07)</div>
+                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>
+                    {locale === 'ar' ? 'السائق (القانون 18-07)' : locale === 'en' ? 'Driver (Law 18-07)' : 'Chauffeur (Loi 18-07)'}
+                  </div>
                   <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--df-text-main)' }}>
-                    {selectedVehicle.driverPseudonym}
+                    <bdi dir="ltr" className="df-number-isolated font-mono">{selectedVehicle.driverPseudonym}</bdi>
                   </div>
                 </div>
 
                 <div style={{ backgroundColor: 'var(--df-bg-surface-2)', padding: '10px', borderRadius: 'var(--df-radius-sm)' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>Position Wilaya</div>
+                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>
+                    {locale === 'ar' ? 'موقع الولاية' : locale === 'en' ? 'Wilaya Position' : 'Position Wilaya'}
+                  </div>
                   <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--df-text-main)' }}>
-                    {selectedVehicle.wilayaName} ({selectedVehicle.wilayaCode})
+                    {selectedVehicle.wilayaName} (<bdi dir="ltr" className="df-number-isolated font-mono">{selectedVehicle.wilayaCode}</bdi>)
                   </div>
                 </div>
 
                 <div style={{ backgroundColor: 'var(--df-bg-surface-2)', padding: '10px', borderRadius: 'var(--df-radius-sm)' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>RUL Huile Restant</div>
+                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>
+                    {locale === 'ar' ? 'عمر الزيت المتبقي' : locale === 'en' ? 'Remaining Oil RUL' : 'RUL Huile Restant'}
+                  </div>
                   <div className="df-mono" style={{ fontSize: '13px', fontWeight: 700, color: selectedVehicle.oilRulRemainingKm < 5000 ? 'var(--df-status-danger)' : 'var(--df-status-ok)' }}>
-                    {selectedVehicle.oilRulRemainingKm.toLocaleString('fr-DZ')} km
+                    <bdi dir="ltr" className="df-number-isolated">{formatNumber(selectedVehicle.oilRulRemainingKm, locale)}</bdi> {t('common.units.km')}
                   </div>
                 </div>
 
                 <div style={{ backgroundColor: 'var(--df-bg-surface-2)', padding: '10px', borderRadius: 'var(--df-radius-sm)' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>Pente Valhalla</div>
+                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>
+                    {locale === 'ar' ? 'انحدار الطريق (فالهالا)' : locale === 'en' ? 'Valhalla Road Grade' : 'Pente Valhalla'}
+                  </div>
                   <div className="df-mono" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--df-text-main)' }}>
-                    {selectedVehicle.roadGradePercent}%
+                    <bdi dir="ltr" className="df-number-isolated">{selectedVehicle.roadGradePercent}%</bdi>
                   </div>
                 </div>
               </div>
@@ -577,12 +663,14 @@ export function MapLibreCorridorsMap({
                 }}
               >
                 <div style={{ fontSize: '12px', fontWeight: 600, color: selectedVehicle.hasCusumAlert ? 'var(--df-status-danger-text)' : 'var(--df-status-ok-text)' }}>
-                  {selectedVehicle.hasCusumAlert ? 'Alerte CUSUM : Baisse anormale détectée' : 'Traçabilité Carburant : Intégrité conforme'}
+                  {selectedVehicle.hasCusumAlert
+                    ? (locale === 'ar' ? 'تنبيه CUSUM: اكتشاف انخفاض غير عادي' : locale === 'en' ? 'CUSUM Alert: Abnormal drop detected' : 'Alerte CUSUM : Baisse anormale détectée')
+                    : (locale === 'ar' ? 'تتبع الوقود: سلامة مطابقة' : locale === 'en' ? 'Fuel Traceability: Integrity compliant' : 'Traçabilité Carburant : Intégrité conforme')}
                 </div>
                 <div style={{ fontSize: '11px', color: selectedVehicle.hasCusumAlert ? 'var(--df-status-danger-text)' : 'var(--df-status-ok-text)', marginTop: '4px' }}>
                   {selectedVehicle.telemetryTier === TelemetryTier.MODE_0_DECLARATIVE
-                    ? 'Mode 0 : Contrôle par réconciliation des tickets Naftal et odomètre Valhalla.'
-                    : `Compensation d'assiette active pour pente de ${selectedVehicle.roadGradePercent}%. Faux positifs de ballottement éliminés.`}
+                    ? (locale === 'ar' ? 'المستوى 0: مراقبة مطابقة وصولات نفطال وعداد فالهالا.' : locale === 'en' ? 'Tier 0: Verification via Naftal receipts and Valhalla odometer.' : 'Mode 0 : Contrôle par réconciliation des tickets Naftal et odomètre Valhalla.')
+                    : (locale === 'ar' ? `تعويض الميلان نشط لمنحدر ${selectedVehicle.roadGradePercent}%. تم استبعاد الإنذارات الكاذبة.` : locale === 'en' ? `Grade compensation active for ${selectedVehicle.roadGradePercent}% slope. Sloshing false positives eliminated.` : `Compensation d'assiette active pour pente de ${selectedVehicle.roadGradePercent}%. Faux positifs de ballottement éliminés.`)}
                 </div>
               </div>
             </div>
@@ -602,7 +690,7 @@ export function MapLibreCorridorsMap({
                   textDecoration: 'none',
                 }}
               >
-                Ouvrir dans Jumeau Numérique 5.0
+                {locale === 'ar' ? 'فتح في التوأم الرقمي 5.0' : locale === 'en' ? 'Open in Digital Twin 5.0' : 'Ouvrir dans Jumeau Numérique 5.0'}
               </a>
             </div>
           </div>

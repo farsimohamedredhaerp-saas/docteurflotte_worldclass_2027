@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { useI18n } from '@/lib/i18n';
 import {
   IconX,
   IconFileText,
@@ -55,6 +56,8 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
   onClose,
   data,
 }) => {
+  const { t, locale, dir } = useI18n();
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -90,6 +93,7 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
 
   return (
     <div
+      dir={dir}
       style={{
         position: 'fixed',
         inset: 0,
@@ -140,7 +144,8 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
             fontSize: 16,
             transition: 'all 0.2s',
           }}
-          title="Fermer (Échap)"
+          title={t('decisions.proof.close')}
+          aria-label={t('common.actions.close')}
         >
           <IconX size={16} />
         </button>
@@ -163,7 +168,7 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
               {badge.label}
             </span>
             <span style={{ fontSize: 12, color: 'var(--df-text-muted)', fontWeight: 600 }}>
-              Règle : <strong style={{ color: 'var(--df-text-main)' }}>{data.ruleId}</strong>
+              {t('decisions.proof.ruleReference')} : <strong style={{ color: 'var(--df-text-main)' }}>{data.ruleId}</strong>
             </span>
           </div>
 
@@ -171,7 +176,7 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
             {data.title}
           </h2>
           <div style={{ fontSize: 14, color: 'var(--df-accent-blue)', fontWeight: 600 }}>
-            Calcul explicable pour : {data.decisionOrMetricName}
+            {data.decisionOrMetricName}
           </div>
         </div>
 
@@ -186,10 +191,11 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
           }}
         >
           <div style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--df-text-muted)', fontWeight: 700, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <IconActivity size={14} style={{ color: 'var(--df-accent-blue)' }} /> Formule Mathématique Déterministe
+            <IconActivity size={14} style={{ color: 'var(--df-accent-blue)' }} /> {t('decisions.proof.formulaTitle')}
           </div>
           <div
             className="df-mono"
+            dir="ltr"
             style={{
               fontSize: 15,
               fontWeight: 700,
@@ -201,6 +207,7 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
               border: '1px solid var(--df-border-subtle)',
               borderLeftWidth: '3px',
               marginBottom: 8,
+              textAlign: 'left',
             }}
           >
             {data.deterministicFormula}
@@ -213,7 +220,7 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
         {/* Variables d'Entrée & Télématique Réelle */}
         <div style={{ marginBottom: 20 }}>
           <div style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--df-text-muted)', fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <IconRadio size={14} style={{ color: 'var(--df-accent-blue)' }} /> Données Observées Réelles & Hypothèses d&apos;Entrée
+            <IconRadio size={14} style={{ color: 'var(--df-accent-blue)' }} /> {t('decisions.proof.inputVariables')}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
             {data.variables.map((v, idx) => (
@@ -232,10 +239,11 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
                   </span>
                 </div>
                 <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--df-text-main)', marginBottom: 2 }}>
-                  {v.value} {v.unit && <span style={{ fontSize: 12, color: 'var(--df-text-muted)', fontWeight: 500 }}>{v.unit}</span>}
+                  <bdi dir="ltr" className="df-number-isolated font-mono">{v.value}</bdi>{' '}
+                  {v.unit && <span style={{ fontSize: 12, color: 'var(--df-text-muted)', fontWeight: 500 }}>{v.unit}</span>}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--df-text-muted)' }}>
-                  Source : {v.source}
+                  {t('decisions.proof.source')} {v.source}
                 </div>
               </div>
             ))}
@@ -245,7 +253,7 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
         {/* Déroulement de la Preuve Pas-à-Pas */}
         <div style={{ marginBottom: 20 }}>
           <div style={{ fontSize: 12, textTransform: 'uppercase', color: 'var(--df-text-muted)', fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <IconFileText size={14} style={{ color: 'var(--df-status-ok)' }} /> Démonstration Numérique Pas-à-Pas
+            <IconFileText size={14} style={{ color: 'var(--df-status-ok)' }} /> {t('decisions.proof.stepByStep')}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {data.steps.map((st) => (
@@ -260,13 +268,13 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--df-text-main)' }}>
-                    Étape {st.stepNumber} : {st.description}
+                    {t('decisions.proof.step', { number: st.stepNumber })} {st.description}
                   </span>
                   <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--df-status-ok)' }}>
-                    = {st.intermediateResult}
+                    = <bdi dir="ltr" className="df-number-isolated font-mono">{st.intermediateResult}</bdi>
                   </span>
                 </div>
-                <div className="df-mono" style={{ fontSize: 12, color: 'var(--df-text-muted)' }}>
+                <div className="df-mono" dir="ltr" style={{ fontSize: 12, color: 'var(--df-text-muted)', textAlign: 'left' }}>
                   {st.calculation}
                 </div>
               </div>
@@ -291,17 +299,18 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
         >
           <div>
             <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--df-status-ok-text)', fontWeight: 700, marginBottom: 2 }}>
-              Résultat Calculé Prouvé ({data.finalResult.label})
+              {t('decisions.proof.provenResult', { label: data.finalResult.label })}
             </div>
             <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--df-text-main)' }}>
-              {data.finalResult.value} {data.finalResult.unit && <span style={{ fontSize: 15, color: 'var(--df-text-muted)' }}>{data.finalResult.unit}</span>}
+              <bdi dir="ltr" className="df-number-isolated font-mono">{data.finalResult.value}</bdi>{' '}
+              {data.finalResult.unit && <span style={{ fontSize: 15, color: 'var(--df-text-muted)' }}>{data.finalResult.unit}</span>}
             </div>
             <div style={{ fontSize: 13, color: 'var(--df-text-secondary)', marginTop: 4 }}>
               {data.finalResult.conclusion}
             </div>
           </div>
 
-          <div style={{ textAlign: 'right' }}>
+          <div style={{ textAlign: dir === 'rtl' ? 'left' : 'right' }}>
             <span
               style={{
                 backgroundColor: 'var(--df-status-ok-bg)',
@@ -316,7 +325,7 @@ export const CalculationProofModal: React.FC<CalculationProofModalProps> = ({
                 gap: 6,
               }}
             >
-              <IconCheck size={14} /> Preuve Conforme & Auditable
+              <IconCheck size={14} /> {t('decisions.proof.conformantAudit')}
             </span>
           </div>
         </div>

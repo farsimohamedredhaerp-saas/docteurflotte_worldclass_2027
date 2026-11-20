@@ -1,7 +1,15 @@
 /**
  * Utilitaires de formatage monétaire et numérique configurables
  * Aucune locale ou devise n'est codée en dur.
+ * Conforme à la règle algérienne : chiffres strictement occidentaux (0-9) via -u-nu-latn.
  */
+
+function normalizeLocale(locale: string): string {
+  if (locale === 'ar' || locale.startsWith('ar-')) return 'ar-DZ-u-nu-latn';
+  if (locale === 'en' || locale.startsWith('en-')) return 'en-US';
+  if (locale === 'fr' || locale.startsWith('fr-')) return 'fr-DZ';
+  return locale;
+}
 
 export function formatCurrency(
   amount: number,
@@ -9,7 +17,8 @@ export function formatCurrency(
   locale: string = 'fr-DZ'
 ): string {
   try {
-    return new Intl.NumberFormat(locale, {
+    const intlLocale = normalizeLocale(locale);
+    return new Intl.NumberFormat(intlLocale, {
       style: 'currency',
       currency,
       maximumFractionDigits: 0,
@@ -27,7 +36,8 @@ export function formatNumber(
   maxDecimals: number = 0
 ): string {
   try {
-    return new Intl.NumberFormat(locale, {
+    const intlLocale = normalizeLocale(locale);
+    return new Intl.NumberFormat(intlLocale, {
       maximumFractionDigits: maxDecimals,
       minimumFractionDigits: maxDecimals,
     }).format(value);
