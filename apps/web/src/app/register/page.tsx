@@ -4,6 +4,8 @@ import React from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { AuthHeader } from '@/components/auth/AuthHeader';
+import { LanguageToggle } from '@/components/navigation/LanguageToggle';
+import { useI18n } from '@/lib/i18n';
 import { useRegisterForm } from './hooks/useRegisterForm';
 import { RegisterForm } from './components/RegisterForm';
 import { RegisterPlanSummary } from './components/RegisterPlanSummary';
@@ -16,6 +18,7 @@ const LegacyRegisterPage = dynamic(
 export default function RegisterPage() {
   const isRefactorEnabled = process.env.NEXT_PUBLIC_FF_REFACTOR_REGISTER !== 'false';
   const form = useRegisterForm();
+  const { t, dir } = useI18n();
 
   if (!isRefactorEnabled) {
     return <LegacyRegisterPage />;
@@ -23,6 +26,7 @@ export default function RegisterPage() {
 
   return (
     <div
+      dir={dir}
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -60,9 +64,14 @@ export default function RegisterPage() {
           zIndex: 1,
         }}
       >
+        {/* Sélecteur souverain de langue trilingue FR / عر / EN */}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
+          <LanguageToggle />
+        </div>
+
         <AuthHeader
-          title="Créer une Organisation"
-          subtitle="Démarrez avec votre espace sécurisé dédié (Isolation RLS Fail-Closed)"
+          title={t('auth.register.title')}
+          subtitle={t('auth.register.subtitle')}
         />
 
         <RegisterPlanSummary />
@@ -83,12 +92,12 @@ export default function RegisterPage() {
           }}
         >
           <div>
-            Déjà un compte ?{' '}
+            {t('auth.register.alreadyAccount')}{' '}
             <Link
               href="/login"
               style={{ color: 'var(--df-accent-cyan)', textDecoration: 'none', fontWeight: 600 }}
             >
-              Se connecter
+              {t('auth.register.signIn')}
             </Link>
           </div>
           <div>
@@ -96,7 +105,7 @@ export default function RegisterPage() {
               href="/landing"
               style={{ color: 'var(--df-text-muted)', textDecoration: 'none', fontSize: '11px' }}
             >
-              ← Découvrir la présentation de la plateforme
+              {t('auth.register.backToLanding')}
             </Link>
           </div>
         </div>

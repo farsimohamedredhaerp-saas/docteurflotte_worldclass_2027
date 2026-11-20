@@ -7,6 +7,7 @@ import {
   IconEye,
   IconZap,
 } from '@/components/navigation/TechIcons';
+import { useI18n } from '@/lib/i18n';
 import { UseLoginFormReturn } from '../types';
 
 interface LoginFormProps {
@@ -14,6 +15,7 @@ interface LoginFormProps {
 }
 
 export function LoginForm({ form }: LoginFormProps) {
+  const { t, isRtl } = useI18n();
   const {
     formData,
     setField,
@@ -69,7 +71,7 @@ export function LoginForm({ form }: LoginFormProps) {
                 }}
               >
                 <IconZap size={14} />
-                <span>Continuer en Mode Démo Autonome →</span>
+                <span>{t('auth.login.form.demoBtn')}</span>
               </button>
             </div>
           )}
@@ -86,9 +88,10 @@ export function LoginForm({ form }: LoginFormProps) {
               fontWeight: 600,
               color: 'var(--df-text-main)',
               marginBottom: '6px',
+              textAlign: isRtl ? 'right' : 'left',
             }}
           >
-            Adresse Email Professionnelle
+            {t('auth.login.form.emailLabel')}
           </label>
           <input
             id="email"
@@ -98,7 +101,7 @@ export function LoginForm({ form }: LoginFormProps) {
             autoComplete="username"
             value={formData.email}
             onChange={(e) => setField('email', e.target.value)}
-            placeholder="ex: direction@votre-flotte.dz"
+            placeholder={t('auth.login.form.emailPlaceholder')}
             style={{
               width: '100%',
               padding: '11px 14px',
@@ -110,6 +113,8 @@ export function LoginForm({ form }: LoginFormProps) {
               outline: 'none',
               boxSizing: 'border-box',
               transition: 'border-color 0.2s ease',
+              direction: 'ltr',
+              textAlign: isRtl ? 'right' : 'left',
             }}
           />
         </div>
@@ -120,7 +125,7 @@ export function LoginForm({ form }: LoginFormProps) {
               htmlFor="password"
               style={{ fontSize: '13px', fontWeight: 600, color: 'var(--df-text-main)' }}
             >
-              Mot de Passe
+              {t('auth.login.form.passwordLabel')}
             </label>
           </div>
           <div style={{ position: 'relative' }}>
@@ -132,10 +137,10 @@ export function LoginForm({ form }: LoginFormProps) {
               autoComplete="current-password"
               value={formData.password}
               onChange={(e) => setField('password', e.target.value)}
-              placeholder="••••••••••••"
+              placeholder={t('auth.login.form.passwordPlaceholder')}
               style={{
                 width: '100%',
-                padding: '11px 42px 11px 14px',
+                padding: isRtl ? '11px 14px 11px 42px' : '11px 42px 11px 14px',
                 borderRadius: '8px',
                 backgroundColor: 'var(--df-bg-surface-2)',
                 border: '1px solid var(--df-border-subtle)',
@@ -144,15 +149,17 @@ export function LoginForm({ form }: LoginFormProps) {
                 outline: 'none',
                 boxSizing: 'border-box',
                 transition: 'border-color 0.2s ease',
+                direction: 'ltr',
+                textAlign: isRtl ? 'right' : 'left',
               }}
             />
             <button
               type="button"
               onClick={toggleShowPassword}
-              aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+              aria-label={showPassword ? t('auth.login.form.hidePassword') : t('auth.login.form.showPassword')}
               style={{
                 position: 'absolute',
-                right: '10px',
+                [isRtl ? 'left' : 'right']: '10px',
                 top: '50%',
                 transform: 'translateY(-50%)',
                 background: 'transparent',
@@ -179,9 +186,10 @@ export function LoginForm({ form }: LoginFormProps) {
               fontWeight: 500,
               color: 'var(--df-text-muted)',
               marginBottom: '6px',
+              textAlign: isRtl ? 'right' : 'left',
             }}
           >
-            Identifiant Organisation / Espace <span style={{ fontSize: '11px' }}>(Optionnel)</span>
+            {t('auth.login.form.tenantSlugLabel')} <span style={{ fontSize: '11px' }}>{t('auth.login.form.optional')}</span>
           </label>
           <input
             id="tenantSlug"
@@ -190,7 +198,7 @@ export function LoginForm({ form }: LoginFormProps) {
             autoComplete="organization"
             value={formData.tenantSlug}
             onChange={(e) => setField('tenantSlug', e.target.value)}
-            placeholder="ex: transports-el-djazair"
+            placeholder={t('auth.login.form.tenantSlugPlaceholder')}
             style={{
               width: '100%',
               padding: '10px 14px',
@@ -201,6 +209,8 @@ export function LoginForm({ form }: LoginFormProps) {
               fontSize: '13px',
               outline: 'none',
               boxSizing: 'border-box',
+              direction: 'ltr',
+              textAlign: isRtl ? 'right' : 'left',
             }}
           />
         </div>
@@ -214,7 +224,7 @@ export function LoginForm({ form }: LoginFormProps) {
             style={{ cursor: 'pointer' }}
           />
           <label htmlFor="rememberMe" style={{ fontSize: '12.5px', color: 'var(--df-text-secondary)', cursor: 'pointer' }}>
-            Conserver ma session active sur ce terminal sécurisé
+            {t('auth.login.form.rememberMe')}
           </label>
         </div>
 
@@ -226,11 +236,10 @@ export function LoginForm({ form }: LoginFormProps) {
             isLoading={isLoading}
             style={{ width: '100%', justifyContent: 'center' }}
           >
-            {isLoading ? 'Connexion en cours...' : 'Se Connecter'}
+            {isLoading ? t('auth.login.form.submittingBtn') : t('auth.login.form.submitBtn')}
           </Button>
         </div>
       </form>
     </div>
   );
 }
-

@@ -4,6 +4,8 @@ import React from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { AuthHeader } from '@/components/auth/AuthHeader';
+import { LanguageToggle } from '@/components/navigation/LanguageToggle';
+import { useI18n } from '@/lib/i18n';
 import { useLoginForm } from './hooks/useLoginForm';
 import { LoginForm } from './components/LoginForm';
 import { LoginQuickAdminCard } from './components/LoginQuickAdminCard';
@@ -18,6 +20,7 @@ export default function LoginPage() {
   const isRefactorEnabled =
     process.env.NODE_ENV === 'production' || process.env.NEXT_PUBLIC_FF_REFACTOR_LOGIN !== 'false';
   const form = useLoginForm();
+  const { t, dir } = useI18n();
 
   if (!isRefactorEnabled) {
     return <LegacyLoginPage />;
@@ -25,6 +28,7 @@ export default function LoginPage() {
 
   return (
     <div
+      dir={dir}
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -63,9 +67,14 @@ export default function LoginPage() {
           zIndex: 1,
         }}
       >
+        {/* Sélecteur souverain de langue trilingue FR / عر / EN */}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
+          <LanguageToggle />
+        </div>
+
         <AuthHeader
-          title="Connexion Sécurisée"
-          subtitle="Accédez à la console décisionnelle de votre parc (58 Wilayas)"
+          title={t('auth.login.title')}
+          subtitle={t('auth.login.subtitle')}
         />
 
         <LoginQuickAdminCard
@@ -89,12 +98,12 @@ export default function LoginPage() {
           }}
         >
           <div>
-            Nouvelle organisation ?{' '}
+            {t('auth.login.newOrg')}{' '}
             <Link
               href="/register"
               style={{ color: 'var(--df-accent-cyan)', textDecoration: 'none', fontWeight: 600 }}
             >
-              Créer un compte entreprise
+              {t('auth.login.createAccount')}
             </Link>
           </div>
           <div>
@@ -102,7 +111,7 @@ export default function LoginPage() {
               href="/landing"
               style={{ color: 'var(--df-text-muted)', textDecoration: 'none', fontSize: '11px' }}
             >
-              ← Découvrir la présentation de la plateforme
+              {t('auth.login.backToLanding')}
             </Link>
           </div>
         </div>

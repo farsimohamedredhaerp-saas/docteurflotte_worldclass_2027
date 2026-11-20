@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
 import { IconAlertTriangle, IconEye } from '@/components/navigation/TechIcons';
 import { ActivityPack, ALGERIA_58_WILAYAS_PROFILES } from '@docteurflotte/contracts';
+import { useI18n } from '@/lib/i18n';
 import { UseRegisterFormReturn } from '../types';
 
 interface RegisterFormProps {
@@ -12,6 +13,7 @@ interface RegisterFormProps {
 }
 
 export function RegisterForm({ form }: RegisterFormProps) {
+  const { t, isRtl } = useI18n();
   const {
     formData,
     setField,
@@ -50,9 +52,16 @@ export function RegisterForm({ form }: RegisterFormProps) {
           <div>
             <label
               htmlFor="companyName"
-              style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--df-text-main)', marginBottom: '5px' }}
+              style={{
+                display: 'block',
+                fontSize: '13px',
+                fontWeight: 600,
+                color: 'var(--df-text-main)',
+                marginBottom: '5px',
+                textAlign: isRtl ? 'right' : 'left',
+              }}
             >
-              Raison Sociale / Société
+              {t('auth.register.form.companyNameLabel')}
             </label>
             <input
               id="companyName"
@@ -62,7 +71,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
               autoComplete="organization"
               value={formData.companyName}
               onChange={(e) => setField('companyName', e.target.value)}
-              placeholder="ex: SARL Trans-Djazair"
+              placeholder={t('auth.register.form.companyNamePlaceholder')}
               style={{
                 width: '100%',
                 padding: '10px 12px',
@@ -73,6 +82,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 fontSize: '13.5px',
                 outline: 'none',
                 boxSizing: 'border-box',
+                textAlign: isRtl ? 'right' : 'left',
               }}
             />
           </div>
@@ -80,9 +90,16 @@ export function RegisterForm({ form }: RegisterFormProps) {
           <div>
             <label
               htmlFor="wilayaCode"
-              style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--df-text-main)', marginBottom: '5px' }}
+              style={{
+                display: 'block',
+                fontSize: '13px',
+                fontWeight: 600,
+                color: 'var(--df-text-main)',
+                marginBottom: '5px',
+                textAlign: isRtl ? 'right' : 'left',
+              }}
             >
-              Wilaya du Siège
+              {t('auth.register.form.wilayaLabel')}
             </label>
             <select
               id="wilayaCode"
@@ -99,6 +116,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 fontSize: '13px',
                 outline: 'none',
                 boxSizing: 'border-box',
+                textAlign: isRtl ? 'right' : 'left',
               }}
             >
               {ALGERIA_58_WILAYAS_PROFILES.map((w) => (
@@ -114,9 +132,17 @@ export function RegisterForm({ form }: RegisterFormProps) {
         <div>
           <label
             htmlFor="taxNif"
-            style={{ display: 'block', fontSize: '12.5px', fontWeight: 500, color: 'var(--df-text-muted)', marginBottom: '4px' }}
+            style={{
+              display: 'block',
+              fontSize: '12.5px',
+              fontWeight: 500,
+              color: 'var(--df-text-muted)',
+              marginBottom: '4px',
+              textAlign: isRtl ? 'right' : 'left',
+            }}
           >
-            Numéro d’Identification Fiscale (NIF) <span style={{ fontSize: '11px' }}>(Optionnel pour facture DGI)</span>
+            {t('auth.register.form.taxNifLabel')}{' '}
+            <span style={{ fontSize: '11px' }}>{t('auth.register.form.taxNifOptional')}</span>
           </label>
           <input
             id="taxNif"
@@ -124,7 +150,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
             type="text"
             value={formData.taxNif}
             onChange={(e) => setField('taxNif', e.target.value)}
-            placeholder="ex: 001616012345678"
+            placeholder={t('auth.register.form.taxNifPlaceholder')}
             style={{
               width: '100%',
               padding: '9px 12px',
@@ -135,6 +161,8 @@ export function RegisterForm({ form }: RegisterFormProps) {
               fontSize: '13px',
               outline: 'none',
               boxSizing: 'border-box',
+              direction: 'ltr',
+              textAlign: isRtl ? 'right' : 'left',
             }}
           />
         </div>
@@ -144,9 +172,16 @@ export function RegisterForm({ form }: RegisterFormProps) {
           <div>
             <label
               htmlFor="adminFirstName"
-              style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--df-text-main)', marginBottom: '5px' }}
+              style={{
+                display: 'block',
+                fontSize: '13px',
+                fontWeight: 600,
+                color: 'var(--df-text-main)',
+                marginBottom: '5px',
+                textAlign: isRtl ? 'right' : 'left',
+              }}
             >
-              Prénom
+              {t('auth.register.form.firstNameLabel')}
             </label>
             <input
               id="adminFirstName"
@@ -156,7 +191,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
               autoComplete="given-name"
               value={formData.adminFirstName}
               onChange={(e) => setField('adminFirstName', e.target.value)}
-              placeholder="Amine"
+              placeholder={t('auth.register.form.firstNamePlaceholder')}
               style={{
                 width: '100%',
                 padding: '10px 12px',
@@ -167,6 +202,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 fontSize: '13.5px',
                 outline: 'none',
                 boxSizing: 'border-box',
+                textAlign: isRtl ? 'right' : 'left',
               }}
             />
           </div>
@@ -174,9 +210,16 @@ export function RegisterForm({ form }: RegisterFormProps) {
           <div>
             <label
               htmlFor="adminLastName"
-              style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--df-text-main)', marginBottom: '5px' }}
+              style={{
+                display: 'block',
+                fontSize: '13px',
+                fontWeight: 600,
+                color: 'var(--df-text-main)',
+                marginBottom: '5px',
+                textAlign: isRtl ? 'right' : 'left',
+              }}
             >
-              Nom de Famille
+              {t('auth.register.form.lastNameLabel')}
             </label>
             <input
               id="adminLastName"
@@ -186,7 +229,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
               autoComplete="family-name"
               value={formData.adminLastName}
               onChange={(e) => setField('adminLastName', e.target.value)}
-              placeholder="Benali"
+              placeholder={t('auth.register.form.lastNamePlaceholder')}
               style={{
                 width: '100%',
                 padding: '10px 12px',
@@ -197,6 +240,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 fontSize: '13.5px',
                 outline: 'none',
                 boxSizing: 'border-box',
+                textAlign: isRtl ? 'right' : 'left',
               }}
             />
           </div>
@@ -206,9 +250,16 @@ export function RegisterForm({ form }: RegisterFormProps) {
         <div>
           <label
             htmlFor="adminEmail"
-            style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--df-text-main)', marginBottom: '5px' }}
+            style={{
+              display: 'block',
+              fontSize: '13px',
+              fontWeight: 600,
+              color: 'var(--df-text-main)',
+              marginBottom: '5px',
+              textAlign: isRtl ? 'right' : 'left',
+            }}
           >
-            Email Professionnel de l’Administrateur
+            {t('auth.register.form.adminEmailLabel')}
           </label>
           <input
             id="adminEmail"
@@ -218,7 +269,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
             autoComplete="email"
             value={formData.adminEmail}
             onChange={(e) => setField('adminEmail', e.target.value)}
-            placeholder="direction@votre-flotte.dz"
+            placeholder={t('auth.register.form.adminEmailPlaceholder')}
             style={{
               width: '100%',
               padding: '10px 12px',
@@ -229,6 +280,8 @@ export function RegisterForm({ form }: RegisterFormProps) {
               fontSize: '13.5px',
               outline: 'none',
               boxSizing: 'border-box',
+              direction: 'ltr',
+              textAlign: isRtl ? 'right' : 'left',
             }}
           />
         </div>
@@ -238,9 +291,16 @@ export function RegisterForm({ form }: RegisterFormProps) {
           <div>
             <label
               htmlFor="adminPassword"
-              style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--df-text-main)', marginBottom: '5px' }}
+              style={{
+                display: 'block',
+                fontSize: '13px',
+                fontWeight: 600,
+                color: 'var(--df-text-main)',
+                marginBottom: '5px',
+                textAlign: isRtl ? 'right' : 'left',
+              }}
             >
-              Mot de Passe
+              {t('auth.register.form.adminPasswordLabel')}
             </label>
             <div style={{ position: 'relative' }}>
               <input
@@ -251,10 +311,10 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 autoComplete="new-password"
                 value={formData.adminPassword}
                 onChange={(e) => setField('adminPassword', e.target.value)}
-                placeholder="Min. 8 car."
+                placeholder={t('auth.register.form.adminPasswordPlaceholder')}
                 style={{
                   width: '100%',
-                  padding: '10px 36px 10px 12px',
+                  padding: isRtl ? '10px 12px 10px 36px' : '10px 36px 10px 12px',
                   borderRadius: '8px',
                   backgroundColor: 'var(--df-bg-surface-2)',
                   border: '1px solid var(--df-border-subtle)',
@@ -262,15 +322,17 @@ export function RegisterForm({ form }: RegisterFormProps) {
                   fontSize: '13px',
                   outline: 'none',
                   boxSizing: 'border-box',
+                  direction: 'ltr',
+                  textAlign: isRtl ? 'right' : 'left',
                 }}
               />
               <button
                 type="button"
                 onClick={toggleShowPassword}
-                aria-label="Afficher/masquer mot de passe"
+                aria-label={showPassword ? t('auth.login.form.hidePassword') : t('auth.login.form.showPassword')}
                 style={{
                   position: 'absolute',
-                  right: '8px',
+                  [isRtl ? 'left' : 'right']: '8px',
                   top: '50%',
                   transform: 'translateY(-50%)',
                   background: 'transparent',
@@ -288,9 +350,16 @@ export function RegisterForm({ form }: RegisterFormProps) {
           <div>
             <label
               htmlFor="confirmPassword"
-              style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--df-text-main)', marginBottom: '5px' }}
+              style={{
+                display: 'block',
+                fontSize: '13px',
+                fontWeight: 600,
+                color: 'var(--df-text-main)',
+                marginBottom: '5px',
+                textAlign: isRtl ? 'right' : 'left',
+              }}
             >
-              Confirmer le Mot de Passe
+              {t('auth.register.form.confirmPasswordLabel')}
             </label>
             <input
               id="confirmPassword"
@@ -300,7 +369,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
               autoComplete="new-password"
               value={formData.confirmPassword}
               onChange={(e) => setField('confirmPassword', e.target.value)}
-              placeholder="Répétez"
+              placeholder={t('auth.register.form.confirmPasswordPlaceholder')}
               style={{
                 width: '100%',
                 padding: '10px 12px',
@@ -314,6 +383,8 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 fontSize: '13px',
                 outline: 'none',
                 boxSizing: 'border-box',
+                direction: 'ltr',
+                textAlign: isRtl ? 'right' : 'left',
               }}
             />
           </div>
@@ -327,9 +398,16 @@ export function RegisterForm({ form }: RegisterFormProps) {
         <div>
           <label
             htmlFor="activityPack"
-            style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--df-text-main)', marginBottom: '5px' }}
+            style={{
+              display: 'block',
+              fontSize: '13px',
+              fontWeight: 600,
+              color: 'var(--df-text-main)',
+              marginBottom: '5px',
+              textAlign: isRtl ? 'right' : 'left',
+            }}
           >
-            Profil Métier Principal &amp; Secteur d’Activité
+            {t('auth.register.form.activityPackLabel')}
           </label>
           <select
             id="activityPack"
@@ -346,12 +424,13 @@ export function RegisterForm({ form }: RegisterFormProps) {
               fontSize: '13px',
               outline: 'none',
               boxSizing: 'border-box',
+              textAlign: isRtl ? 'right' : 'left',
             }}
           >
-            <option value={ActivityPack.TRANSPORT}>Transport Routier &amp; Poids Lourds (TCO / km)</option>
-            <option value={ActivityPack.CONSTRUCTION}>BTP, Carrières &amp; Engins de Chantier (Heures Moteur)</option>
-            <option value={ActivityPack.LIGHT_VEHICLES}>Véhicules Légers, Utilitaires &amp; Distribution</option>
-            <option value={ActivityPack.CUSTOM}>Hydrocarbures, Convois Sahariens &amp; Équipements Mixtes</option>
+            <option value={ActivityPack.TRANSPORT}>{t('auth.register.form.activityTransport')}</option>
+            <option value={ActivityPack.CONSTRUCTION}>{t('auth.register.form.activityConstruction')}</option>
+            <option value={ActivityPack.LIGHT_VEHICLES}>{t('auth.register.form.activityLight')}</option>
+            <option value={ActivityPack.CUSTOM}>{t('auth.register.form.activityCustom')}</option>
           </select>
         </div>
 
@@ -363,11 +442,10 @@ export function RegisterForm({ form }: RegisterFormProps) {
             isLoading={isLoading}
             style={{ width: '100%', justifyContent: 'center' }}
           >
-            {isLoading ? 'Création de l’organisation...' : 'Créer l’Organisation & Démarrer →'}
+            {isLoading ? t('auth.register.form.submittingBtn') : t('auth.register.form.submitBtn')}
           </Button>
         </div>
       </form>
     </div>
   );
 }
-

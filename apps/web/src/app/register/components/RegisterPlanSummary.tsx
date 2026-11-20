@@ -2,8 +2,11 @@
 
 import React from 'react';
 import { IconShieldCheck, IconZap, IconCreditCard } from '@/components/navigation/TechIcons';
+import { useI18n } from '@/lib/i18n';
 
 export function RegisterPlanSummary() {
+  const { t } = useI18n();
+
   return (
     <div
       style={{
@@ -23,10 +26,10 @@ export function RegisterPlanSummary() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: 'var(--df-status-ok)' }}>
           <IconShieldCheck size={13} />
-          <span>Loi 18-07 ANPDP</span>
+          <span>{t('auth.register.summary.anpdpTitle')}</span>
         </div>
         <div style={{ fontSize: '11px', color: 'var(--df-text-muted)', marginTop: '2px' }}>
-          Hébergement local DZ
+          {t('auth.register.summary.anpdpDesc')}
         </div>
       </div>
 
@@ -40,10 +43,10 @@ export function RegisterPlanSummary() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: '#38bdf8' }}>
           <IconZap size={13} />
-          <span>Mode 0 Sans Boîtier</span>
+          <span>{t('auth.register.summary.mode0Title')}</span>
         </div>
         <div style={{ fontSize: '11px', color: 'var(--df-text-muted)', marginTop: '2px' }}>
-          Actif dès le Jour 1
+          {t('auth.register.summary.mode0Desc')}
         </div>
       </div>
 
@@ -57,13 +60,12 @@ export function RegisterPlanSummary() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: '#eab308' }}>
           <IconCreditCard size={13} />
-          <span>DGI &amp; ENACTA</span>
+          <span>{t('auth.register.summary.dgiTitle')}</span>
         </div>
         <div style={{ fontSize: '11px', color: 'var(--df-text-muted)', marginTop: '2px' }}>
-          Facturation DZD
+          {t('auth.register.summary.dgiDesc')}
         </div>
       </div>
     </div>
   );
 }
-

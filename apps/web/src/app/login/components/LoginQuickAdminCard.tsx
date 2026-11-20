@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { IconShieldCheck, IconZap } from '@/components/navigation/TechIcons';
+import { useI18n } from '@/lib/i18n';
 
 interface LoginQuickAdminCardProps {
   onQuickFillAdmin: () => void;
@@ -12,6 +13,8 @@ export function LoginQuickAdminCard({
   onQuickFillAdmin,
   onEnterDemoMode,
 }: LoginQuickAdminCardProps) {
+  const { t } = useI18n();
+
   // Raccourci admin : développement uniquement. Démo : développement, ou production si NEXT_PUBLIC_ENABLE_DEMO_MODE=true.
   const showAdminShortcut = process.env.NODE_ENV !== 'production';
   const showDemo =
@@ -47,7 +50,7 @@ export function LoginQuickAdminCard({
         }}
       >
         <IconZap size={16} className="text-emerald-400" />
-        <span>⚡ Explorer la Démo Interactive (Accès Libre)</span>
+        <span>{t('auth.login.quickAdmin.demoExplore')}</span>
       </button>
       )}
 
@@ -78,7 +81,7 @@ export function LoginQuickAdminCard({
             }}
           >
             <IconShieldCheck size={12} className="text-amber-400" />
-            COMPTE SUPERADMIN PLATEFORME
+            {t('auth.login.quickAdmin.superadminBadge')}
           </div>
           <div style={{ fontSize: '12px', color: '#38bdf8', fontWeight: 600 }}>
             admin@farsi.dz
@@ -99,11 +102,10 @@ export function LoginQuickAdminCard({
             transition: 'all 0.15s ease',
           }}
         >
-          Pré-remplir
+          {t('auth.login.quickAdmin.prefillBtn')}
         </button>
       </div>
       )}
     </div>
   );
 }
-

@@ -18,6 +18,7 @@ import {
 import { SovereignMapLibre } from './SovereignMapLibre';
 import { useTheme } from '../../context/ThemeContext';
 import { useSystemMemory } from '../../hooks/useSystemMemory';
+import { useI18n } from '../../lib/i18n';
 
 interface FleetMapProps {
   vehicles: VehicleTelemetryState[];
@@ -57,7 +58,9 @@ function tile2lat(y: number, zoom: number): number {
 // Corridors logistiques souverains en Algérie
 const STRATEGIC_CORRIDORS = [
   {
-    name: 'A1 Autoroute Est-Ouest (Frontière Ouest -> Frontière Est)',
+    nameFr: 'A1 Autoroute Est-Ouest (Frontière Ouest -> Frontière Est)',
+    nameAr: 'الطريق السيار شرق-غرب (الحدود الغربية ← الحدود الشرقية)',
+    nameEn: 'A1 East-West Highway (West Border -> East Border)',
     points: [
       { lat: 34.88, lng: -1.31 }, // Tlemcen
       { lat: 35.20, lng: -0.63 }, // Sidi Bel Abbès
@@ -76,7 +79,9 @@ const STRATEGIC_CORRIDORS = [
     ],
   },
   {
-    name: 'RN1 La Trans-Saharienne (Alger -> Grand Sud -> In Guezzam)',
+    nameFr: 'RN1 La Trans-Saharienne (Alger -> Grand Sud -> In Guezzam)',
+    nameAr: 'الطريق الوطني رقم 1 العابر للصحراء (الجزائر ← أقصى الجنوب ← عين قزام)',
+    nameEn: 'RN1 Trans-Saharan Highway (Algiers -> Deep South -> In Guezzam)',
     points: [
       { lat: 36.75, lng: 3.05 }, // Alger
       { lat: 36.47, lng: 2.83 }, // Blida (Chiffa)
@@ -93,7 +98,9 @@ const STRATEGIC_CORRIDORS = [
     ],
   },
   {
-    name: 'RN5 / RN3 Axe Pétrolier Hassi Messaoud & Djanet',
+    nameFr: 'RN5 / RN3 Axe Pétrolier Hassi Messaoud & Djanet',
+    nameAr: 'الطريق الوطني 3 / 5 المحور البترولي حاسي مسعود وجانت',
+    nameEn: 'RN5 / RN3 Petrochemical Axis Hassi Messaoud & Djanet',
     points: [
       { lat: 36.36, lng: 6.61 }, // Constantine
       { lat: 35.56, lng: 6.17 }, // Batna
@@ -107,7 +114,9 @@ const STRATEGIC_CORRIDORS = [
     ],
   },
   {
-    name: 'RN50 Axe Stratégique Minier Gara Djebilet - Tindouf - Béchar',
+    nameFr: 'RN50 Axe Stratégique Minier Gara Djebilet - Tindouf - Béchar',
+    nameAr: 'الطريق الوطني رقم 50 المحور المنجمي غار جبيلات - تندوف - بشار',
+    nameEn: 'RN50 Strategic Mining Axis Gara Djebilet - Tindouf - Béchar',
     points: [
       { lat: 31.62, lng: -2.22 }, // Béchar
       { lat: 31.02, lng: -2.73 }, // Abadla
@@ -118,7 +127,9 @@ const STRATEGIC_CORRIDORS = [
     ],
   },
   {
-    name: 'Rocade Pétrochimique Hassi R\'Mel - Arzew',
+    nameFr: 'Rocade Pétrochimique Hassi R\'Mel - Arzew',
+    nameAr: 'المحور البتروكيماوي حاسي الرمل - أرزيو',
+    nameEn: 'Petrochemical Ring Road Hassi R\'Mel - Arzew',
     points: [
       { lat: 32.93, lng: 3.27 }, // Hassi R'Mel
       { lat: 33.80, lng: 2.86 }, // Laghouat
@@ -182,22 +193,22 @@ const ALGERIA_TERRITORY_POLYGON = [
 
 // Pôles Logistiques, Énergétiques et Portuaires Majeurs d'Algérie
 const STRATEGIC_HUBS = [
-  { name: 'ALGER (Hub Central & Siège)', lat: 36.75, lng: 3.06, type: 'PORT' },
-  { name: 'ORAN (Hub Ouest)', lat: 35.70, lng: -0.64, type: 'PORT' },
-  { name: 'ARZEW (Pôle GNL)', lat: 35.85, lng: -0.28, type: 'ENERGY' },
-  { name: 'ANNABA (Sidérologie)', lat: 36.90, lng: 7.76, type: 'PORT' },
-  { name: 'SKIKDA (Pétrochimie)', lat: 36.88, lng: 6.91, type: 'PORT' },
-  { name: 'BÉJAÏA (Terminal Portuaire)', lat: 36.75, lng: 5.08, type: 'PORT' },
-  { name: 'CONSTANTINE (Hub Est)', lat: 36.36, lng: 6.61, type: 'HUB' },
-  { name: 'SÉTIF (Hauts-Plateaux)', lat: 36.19, lng: 5.41, type: 'HUB' },
-  { name: 'GHARDAÏA (Plateforme M\'Zab)', lat: 32.49, lng: 3.67, type: 'HUB' },
-  { name: 'HASSI MESSAOUD (Pétrole)', lat: 31.68, lng: 6.07, type: 'ENERGY' },
-  { name: 'HASSI R\'MEL (Gaz Naturel)', lat: 32.93, lng: 3.27, type: 'ENERGY' },
-  { name: 'BÉCHAR (Sud-Ouest)', lat: 31.62, lng: -2.22, type: 'HUB' },
-  { name: 'TINDOUF (Gara Djebilet)', lat: 27.67, lng: -8.14, type: 'MINE' },
-  { name: 'TAMANRASSET (Hoggar Grand Sud)', lat: 22.79, lng: 5.52, type: 'HUB' },
-  { name: 'IN GUEZZAM (Frontière)', lat: 18.96, lng: 5.71, type: 'BORDER' },
-  { name: 'BISKRA (Porte du Sahara)', lat: 34.85, lng: 5.73, type: 'HUB' },
+  { nameFr: 'ALGER (Hub Central & Siège)', nameAr: 'الجزائر (المقر المركزي)', nameEn: 'ALGIERS (Central Hub & HQ)', lat: 36.75, lng: 3.06, type: 'PORT' },
+  { nameFr: 'ORAN (Hub Ouest)', nameAr: 'وهران (محور الغرب)', nameEn: 'ORAN (West Hub)', lat: 35.70, lng: -0.64, type: 'PORT' },
+  { nameFr: 'ARZEW (Pôle GNL)', nameAr: 'أرزيو (قطب الغاز الطبيعي)', nameEn: 'ARZEW (LNG Hub)', lat: 35.85, lng: -0.28, type: 'ENERGY' },
+  { nameFr: 'ANNABA (Sidérologie)', nameAr: 'عنابة (الحديد والصلب)', nameEn: 'ANNABA (Steel Industry)', lat: 36.90, lng: 7.76, type: 'PORT' },
+  { nameFr: 'SKIKDA (Pétrochimie)', nameAr: 'سكيكدة (البتروكيماويات)', nameEn: 'SKIKDA (Petrochemistry)', lat: 36.88, lng: 6.91, type: 'PORT' },
+  { nameFr: 'BÉJAÏA (Terminal Portuaire)', nameAr: 'بجاية (المحطة المينائية)', nameEn: 'BEJAIA (Port Terminal)', lat: 36.75, lng: 5.08, type: 'PORT' },
+  { nameFr: 'CONSTANTINE (Hub Est)', nameAr: 'قسنطينة (محور الشرق)', nameEn: 'CONSTANTINE (East Hub)', lat: 36.36, lng: 6.61, type: 'HUB' },
+  { nameFr: 'SÉTIF (Hauts-Plateaux)', nameAr: 'سطيف (الهضاب العليا)', nameEn: 'SETIF (High Plateaus)', lat: 36.19, lng: 5.41, type: 'HUB' },
+  { nameFr: 'GHARDAÏA (Plateforme M\'Zab)', nameAr: 'غرداية (منصة ميزاب)', nameEn: 'GHARDAIA (M\'Zab Hub)', lat: 32.49, lng: 3.67, type: 'HUB' },
+  { nameFr: 'HASSI MESSAOUD (Pétrole)', nameAr: 'حاسي مسعود (النفط)', nameEn: 'HASSI MESSAOUD (Oil Hub)', lat: 31.68, lng: 6.07, type: 'ENERGY' },
+  { nameFr: 'HASSI R\'MEL (Gaz Naturel)', nameAr: 'حاسي الرمل (الغاز الطبيعي)', nameEn: 'HASSI R\'MEL (Natural Gas)', lat: 32.93, lng: 3.27, type: 'ENERGY' },
+  { nameFr: 'BÉCHAR (Sud-Ouest)', nameAr: 'بشار (الجنوب الغربي)', nameEn: 'BECHAR (South-West)', lat: 31.62, lng: -2.22, type: 'HUB' },
+  { nameFr: 'TINDOUF (Gara Djebilet)', nameAr: 'تندوف (غار جبيلات)', nameEn: 'TINDOUF (Gara Djebilet)', lat: 27.67, lng: -8.14, type: 'MINE' },
+  { nameFr: 'TAMANRASSET (Hoggar Grand Sud)', nameAr: 'تمنراست (الهقار - أقصى الجنوب)', nameEn: 'TAMANRASSET (Hoggar Deep South)', lat: 22.79, lng: 5.52, type: 'HUB' },
+  { nameFr: 'IN GUEZZAM (Frontière)', nameAr: 'عين قزام (الحدود الجنوبية)', nameEn: 'IN GUEZZAM (Border)', lat: 18.96, lng: 5.71, type: 'BORDER' },
+  { nameFr: 'BISKRA (Porte du Sahara)', nameAr: 'بسكرة (بوابة الصحراء)', nameEn: 'BISKRA (Gate to Sahara)', lat: 34.85, lng: 5.73, type: 'HUB' },
 ];
 
 export function FleetMap({
@@ -208,6 +219,7 @@ export function FleetMap({
 }: FleetMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { theme } = useTheme();
+  const { t, locale, isRtl } = useI18n();
   const isLight = theme === 'light';
 
   // État de la vue cartographique (Centré sur l'Algérie)
@@ -453,7 +465,12 @@ export function FleetMap({
   const handleMouseLeave = () => {
     setIsDragging(false);
     if (cursorCoordsRef.current) {
-      cursorCoordsRef.current.textContent = 'Survolez la carte pour les coordonnées';
+      cursorCoordsRef.current.textContent =
+        locale === 'ar'
+          ? 'مرّر المؤشر على الخريطة لعرض الإحداثيات'
+          : locale === 'en'
+          ? 'Hover over map for coordinates'
+          : 'Survolez la carte pour les coordonnées';
     }
   };
 
@@ -554,7 +571,7 @@ export function FleetMap({
   // Tracés mémoïsés des corridors logistiques stratégiques
   const renderedCorridors = useMemo(() => {
     return STRATEGIC_CORRIDORS.map((corridor) => ({
-      name: corridor.name,
+      name: locale === 'ar' ? corridor.nameAr : locale === 'en' ? corridor.nameEn : corridor.nameFr,
       pathData: corridor.points
         .map((pt, pIdx) => {
           const { x, y } = projectGeoToPixel(pt.lat, pt.lng);
@@ -562,21 +579,23 @@ export function FleetMap({
         })
         .join(' '),
     }));
-  }, [projectGeoToPixel]);
+  }, [projectGeoToPixel, locale]);
 
   // Coordonnées mémoïsées des pôles et hubs stratégiques
   const renderedHubs = useMemo(() => {
     return STRATEGIC_HUBS.map((hub, idx) => {
       const { x, y } = projectGeoToPixel(hub.lat, hub.lng);
+      const displayName = locale === 'ar' ? hub.nameAr : locale === 'en' ? hub.nameEn : hub.nameFr;
       return {
         ...hub,
+        displayName,
         key: idx,
         x,
         y,
         isOffscreen: x < -100 || x > dims.width + 100 || y < -100 || y > dims.height + 100,
       };
     });
-  }, [projectGeoToPixel, dims.width, dims.height]);
+  }, [projectGeoToPixel, dims.width, dims.height, locale]);
 
   return (
     <div
@@ -783,7 +802,7 @@ export function FleetMap({
                         fontWeight="600"
                         style={{ pointerEvents: 'none' }}
                       >
-                        {hub.name}
+                        {hub.displayName}
                       </text>
                     )}
                   </g>
@@ -1062,10 +1081,12 @@ export function FleetMap({
                     M2 CAN
                   </span>
                 )}
-                <span style={{ fontWeight: 700 }}>{v.registrationNumber}</span>
+                <span style={{ fontWeight: 700 }}>
+                  <bdi dir="ltr">{v.registrationNumber}</bdi>
+                </span>
                 <span style={{ color: isLight ? '#CBD5E1' : '#64748B' }}>|</span>
                 <span style={{ color: colorHex, fontWeight: 700 }}>
-                  {Math.round(v.gps.speedKmh)} km/h
+                  <bdi dir="ltr" className="df-number-isolated">{Math.round(v.gps.speedKmh)}</bdi> km/h
                 </span>
                 {v.dvirStatus?.isBlocked && (
                   <span
@@ -1157,18 +1178,18 @@ export function FleetMap({
         />
         <span style={{ fontWeight: 700, color: isLight ? '#0F172A' : '#F8FAFC' }}>
           {mapEngine === 'SOVEREIGN_LOCAL'
-            ? '100% SOUVERAIN (HORS-LIGNE)'
+            ? (locale === 'ar' ? '100% سيادي (بدون إنترنت)' : locale === 'en' ? '100% SOVEREIGN (OFFLINE)' : '100% SOUVERAIN (HORS-LIGNE)')
             : mapEngine === 'OSM_TILES'
-            ? 'OPENSTREETMAP (CONNECTÉ)'
-            : 'MAPLIBRE PMTILES DÉCONNECTÉ'}
+            ? (locale === 'ar' ? 'أوبن ستريت ماب (متصل)' : locale === 'en' ? 'OPENSTREETMAP (ONLINE)' : 'OPENSTREETMAP (CONNECTÉ)')
+            : (locale === 'ar' ? 'مابلبر PMTILES دون اتصال' : locale === 'en' ? 'MAPLIBRE PMTILES OFFLINE' : 'MAPLIBRE PMTILES DÉCONNECTÉ')}
         </span>
         <span style={{ color: isLight ? '#94A3B8' : '#475569' }}>•</span>
         <span style={{ color: mapEngine === 'SOVEREIGN_LOCAL' ? (isLight ? '#065F46' : '#A7F3D0') : (isLight ? '#475569' : '#94A3B8'), fontSize: '10px' }}>
           {mapEngine === 'SOVEREIGN_LOCAL'
-            ? '0 Requête • 0 Clé API • Loi 18-07'
+            ? (locale === 'ar' ? '0 طلب • 0 مفتاح API • القانون 18-07' : locale === 'en' ? '0 Requests • 0 API Key • Law 18-07' : '0 Requête • 0 Clé API • Loi 18-07')
             : mapEngine === 'OSM_TILES'
-            ? 'Tuiles OpenStreetMap Libres'
-            : 'Byte-Range 206 Local'}
+            ? (locale === 'ar' ? 'بلاطات OpenStreetMap حرة' : locale === 'en' ? 'Free OpenStreetMap Tiles' : 'Tuiles OpenStreetMap Libres')
+            : (locale === 'ar' ? 'نطاق بايت محلي 206' : locale === 'en' ? 'Local Byte-Range 206' : 'Byte-Range 206 Local')}
         </span>
 
         {/* Bouton de bascule rapide 1-clic */}
@@ -1176,7 +1197,7 @@ export function FleetMap({
           onClick={() => {
             setMapEngine(mapEngine === 'OSM_TILES' ? 'SOVEREIGN_LOCAL' : 'OSM_TILES');
           }}
-          aria-label="Basculer instantanément entre OpenStreetMap et le mode 100% Souverain Local"
+          aria-label={mapEngine === 'OSM_TILES' ? (locale === 'ar' ? 'الانتقال للنمط السيادي المحلي' : locale === 'en' ? 'Switch to Sovereign Local' : 'Passer en Souverain Local') : (locale === 'ar' ? 'تفعيل أوبن ستريت ماب' : locale === 'en' ? 'Activate OpenStreetMap' : 'Activer OpenStreetMap')}
           style={{
             marginLeft: '6px',
             padding: '2px 8px',
@@ -1188,9 +1209,11 @@ export function FleetMap({
             background: isLight ? '#F1F5F9' : '#1E293B',
             color: isLight ? '#2563EB' : '#38BDF8',
           }}
-          title="Basculer instantanément entre OpenStreetMap et le mode 100% Souverain Local"
+          title={mapEngine === 'OSM_TILES' ? (locale === 'ar' ? 'الانتقال للنمط السيادي المحلي' : locale === 'en' ? 'Switch to Sovereign Local' : 'Passer en Souverain Local') : (locale === 'ar' ? 'تفعيل أوبن ستريت ماب' : locale === 'en' ? 'Activate OpenStreetMap' : 'Activer OpenStreetMap')}
         >
-          {mapEngine === 'OSM_TILES' ? '⇄ Passer en Souverain Local' : '⇄ Activer OpenStreetMap'}
+          {mapEngine === 'OSM_TILES'
+            ? (locale === 'ar' ? '⇄ الانتقال للسيادي المحلي' : locale === 'en' ? '⇄ Switch to Sovereign Local' : '⇄ Passer en Souverain Local')
+            : (locale === 'ar' ? '⇄ تفعيل أوبن ستريت ماب' : locale === 'en' ? '⇄ Activer OpenStreetMap' : '⇄ Activer OpenStreetMap')}
         </button>
       </div>
 
@@ -1366,7 +1389,9 @@ export function FleetMap({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: isLight ? '#64748B' : '#64748B', borderRight: `1px solid ${isLight ? '#CBD5E1' : '#334155'}`, paddingRight: '8px', flexShrink: 0 }}>
             <IconLayers size={13} />
-            <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Calques</span>
+            <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              {locale === 'ar' ? 'الطبقات' : locale === 'en' ? 'LAYERS' : 'CALQUES'}
+            </span>
           </div>
 
           {/* Sélecteur Moteur Cartographique Souverain */}
@@ -1635,7 +1660,7 @@ export function FleetMap({
               flexShrink: 0,
             }}
           >
-            Trace 15m
+            {locale === 'ar' ? 'تتبع 15 د' : locale === 'en' ? 'Trace 15m' : 'Trace 15m'}
           </button>
 
           {/* Toggle Corridors */}
@@ -1657,7 +1682,7 @@ export function FleetMap({
               flexShrink: 0,
             }}
           >
-            Corridors RN/A1
+            {locale === 'ar' ? 'محاور RN/A1' : locale === 'en' ? 'Corridors RN/A1' : 'Corridors RN/A1'}
           </button>
         </div>
 
@@ -1701,7 +1726,7 @@ export function FleetMap({
             <span style={{ color: isLight ? '#CBD5E1' : '#475569', flexShrink: 0 }}>•</span>
             <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               GPS: <strong ref={cursorCoordsRef} style={{ color: isLight ? '#0F172A' : '#F8FAFC' }}>
-                Survolez la carte pour les coordonnées
+                {locale === 'ar' ? 'مرّر المؤشر على الخريطة لعرض الإحداثيات' : locale === 'en' ? 'Hover over map for coordinates' : 'Survolez la carte pour les coordonnées'}
               </strong>
             </span>
           </div>
