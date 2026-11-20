@@ -9,7 +9,7 @@ import {
   DVIRItemStatus,
   DvirLanguage,
 } from '../types';
-import { CHECKLIST_AR, DVIR_I18N } from '../lib/dvirConstants';
+import { DVIR_I18N, getChecklistLabels } from '../lib/dvirConstants';
 
 export interface DvirChecklistProps {
   language: DvirLanguage;
@@ -38,7 +38,7 @@ export const DvirChecklist: React.FC<DvirChecklistProps> = ({
   onItemCommentChange,
   onItemPhotoChange,
 }) => {
-  const t = DVIR_I18N[language];
+  const t = DVIR_I18N[language] || DVIR_I18N.fr;
 
   return (
     <Card variant="default" padding="md" className="mb-6 bg-white dark:bg-[#111827]">
@@ -53,7 +53,7 @@ export const DvirChecklist: React.FC<DvirChecklistProps> = ({
             required
             value={driverName}
             onChange={(e) => onDriverNameChange(e.target.value)}
-            placeholder="Nom & Prénom du chauffeur..."
+            placeholder={t.driverPlaceholder}
             className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -82,7 +82,7 @@ export const DvirChecklist: React.FC<DvirChecklistProps> = ({
             required
             value={odometerKm}
             onChange={(e) => onOdometerChange(Number(e.target.value))}
-            className="w-full font-mono text-sm font-bold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full font-mono text-sm font-bold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 df-number-isolated"
           />
         </div>
       </div>
@@ -94,9 +94,7 @@ export const DvirChecklist: React.FC<DvirChecklistProps> = ({
         </h3>
 
         {checklist.map((item) => {
-          const ar = CHECKLIST_AR[item.code];
-          const label = language === 'ar' && ar ? ar.label : item.label;
-          const desc = language === 'ar' && ar ? ar.desc : item.description;
+          const { label, desc } = getChecklistLabels(item.code, language, item);
 
           return (
             <div
@@ -165,7 +163,13 @@ export const DvirChecklist: React.FC<DvirChecklistProps> = ({
                     type="text"
                     value={item.comment || ''}
                     onChange={(e) => onItemCommentChange(item.code, e.target.value)}
-                    placeholder="Préciser l’anomalie constatée..."
+                    placeholder={
+                      language === 'ar'
+                        ? 'تحديد طبيعة العطب الملاحظ...'
+                        : language === 'en'
+                        ? 'Specify observed defect...'
+                        : 'Préciser l’anomalie constatée...'
+                    }
                     className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <div className="shrink-0">
@@ -174,7 +178,7 @@ export const DvirChecklist: React.FC<DvirChecklistProps> = ({
                       itemLabel={label}
                       photoUrl={item.photoUrl}
                       onChange={(url) => onItemPhotoChange(item.code, url || '')}
-                      language={language}
+                      language={language as any}
                     />
                   </div>
                 </div>

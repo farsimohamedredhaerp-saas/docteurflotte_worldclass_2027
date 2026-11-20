@@ -1,6 +1,7 @@
 /**
  * Module de Persistance Locale IndexedDB pour PWA Offline-First
  * Conforme Loi 18-07 (ANPDP) : Stockage 100% local sur le terminal, tolérance aux zones blanches sahariennes.
+ * Protection PII : purge automatique des données biométriques (signatures, photos) dès synchronisation confirmée.
  */
 
 export interface OfflineDvirChecklistItem {
@@ -130,7 +131,10 @@ export async function getAllOfflineInspections(): Promise<OfflineDvirRecord[]> {
 }
 
 /**
- * Marque une inspection comme synchronisée avec le serveur
+ * Marque une inspection comme synchronisée avec le serveur.
+ * GARDE-FOU SÉCURITÉ PII (Loi 18-07 ANPDP) :
+ * Les signatures tactiles et photos locales sont immédiatement purgées après synchronisation confirmée
+ * pour protéger la vie privée des chauffeurs sur les tablettes / terminaux d'atelier partagés.
  */
 export async function markDvirSynced(id: string): Promise<void> {
   const db = await openDatabase();
@@ -148,12 +152,39 @@ export async function markDvirSynced(id: string): Promise<void> {
       }
       record.syncStatus = 'SYNCED';
       record.syncedAt = new Date().toISOString();
+
+      // Purge PII stricte sur terminal partagé :
+      delete record.signatureBase64;
+      delete record.photosBase64;
+
       const putReq = store.put(record);
       putReq.onsuccess = () => resolve();
       putReq.onerror = () => reject(putReq.error);
     };
     getReq.onerror = () => reject(getReq.error);
   });
+}
+
+/**
+ * Purge les récépissés synchronisés dont l'âge dépasse le TTL légal de conservation locale (7 jours par défaut).
+ */
+export async function purgeExpiredOfflineInspections(ttlDays: number = 7): Promise<number> {
+  const all = await getAllOfflineInspections();
+  const now = Date.now();
+  const ttlMs = ttlDays * 24 * 60 * 60 * 1000;
+  let purgedCount = 0;
+
+  for (const record of all) {
+    if (record.syncStatus === 'SYNCED' && record.syncedAt) {
+      const syncAge = now - new Date(record.syncedAt).getTime();
+      if (syncAge > ttlMs) {
+        await deleteOfflineDvir(record.id);
+        purgedCount++;
+      }
+    }
+  }
+
+  return purgedCount;
 }
 
 /**
@@ -183,4 +214,32 @@ export async function getOfflineQueueStats(): Promise<{ pending: number; synced:
   } catch {
     return { pending: 0, synced: 0, total: 0 };
   }
+}
+
+/**
+ * Persistance locale de la langue d'inspection hors-ligne (pour zones blanches sans réseau).
+ */
+export function setCachedOfflineLocale(locale: string): void {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('df_cached_offline_locale', locale);
+    } catch {
+      // Ignorer si localStorage restreint
+    }
+  }
+}
+
+export function getCachedOfflineLocale(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      return (
+        localStorage.getItem('df_cached_offline_locale') ||
+        localStorage.getItem('df_locale') ||
+        'fr'
+      );
+    } catch {
+      // Fallback
+    }
+  }
+  return 'fr';
 }

@@ -34,7 +34,7 @@ export const DvirHeader: React.FC<DvirHeaderProps> = ({
   onRefresh,
   isLoading,
 }) => {
-  const t = DVIR_I18N[language];
+  const t = DVIR_I18N[language] || DVIR_I18N.fr;
 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200/90 dark:border-slate-800/80 bg-white/95 dark:bg-[#111827] p-5 sm:p-6 shadow-2xs">
@@ -47,14 +47,14 @@ export const DvirHeader: React.FC<DvirHeaderProps> = ({
             <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">•</span>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {isOnline ? (
-                <span className="text-emerald-600 dark:text-emerald-400 font-bold">● En ligne (Direct API)</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{t.onlineBadge}</span>
               ) : (
-                <span className="text-amber-600 dark:text-amber-400 font-bold">● Hors-ligne (IndexedDB souverain)</span>
+                <span className="text-amber-600 dark:text-amber-400 font-bold">{t.offlineBadge}</span>
               )}
             </span>
             {offlineCount > 0 && (
               <Badge variant="warning">
-                {offlineCount} en attente de sync
+                {offlineCount} {t.pendingSyncBadge}
               </Badge>
             )}
           </div>
@@ -88,7 +88,13 @@ export const DvirHeader: React.FC<DvirHeaderProps> = ({
                 className="inline-flex items-center gap-1.5"
               >
                 <IconLayers size={13} className={isSyncingOffline ? 'animate-spin' : ''} />
-                <span>Synchroniser ({offlineCount})</span>
+                <span>
+                  {language === 'ar'
+                    ? `مزامنة (${offlineCount})`
+                    : language === 'en'
+                    ? `Sync (${offlineCount})`
+                    : `Synchroniser (${offlineCount})`}
+                </span>
               </Button>
             )}
 
@@ -110,18 +116,23 @@ export const DvirHeader: React.FC<DvirHeaderProps> = ({
           </div>
         </div>
 
-        {/* SWITCH DE LANGUE FR / AR */}
-        <div className="flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+        {/* SWITCH DE LANGUE TRILINGUE FR / AR / EN */}
+        <div
+          role="group"
+          aria-label="Sélection de la langue d'inspection"
+          className="flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+        >
           <button
             type="button"
             onClick={() => onLanguageChange('fr')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
               language === 'fr'
                 ? 'bg-white dark:bg-[#111827] text-blue-600 dark:text-blue-400 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
             }`}
+            aria-pressed={language === 'fr'}
           >
-            Français
+            FR
           </button>
           <button
             type="button"
@@ -129,10 +140,23 @@ export const DvirHeader: React.FC<DvirHeaderProps> = ({
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
               language === 'ar'
                 ? 'bg-white dark:bg-[#111827] text-blue-600 dark:text-blue-400 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
             }`}
+            aria-pressed={language === 'ar'}
           >
-            العربية
+            عر
+          </button>
+          <button
+            type="button"
+            onClick={() => onLanguageChange('en')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              language === 'en'
+                ? 'bg-white dark:bg-[#111827] text-blue-600 dark:text-blue-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+            aria-pressed={language === 'en'}
+          >
+            EN
           </button>
         </div>
       </div>

@@ -5,7 +5,13 @@ import {
   isInspectionCompliant,
   computeDvirKpis,
 } from '../app/dvir/lib/dvirSelectors';
-import { INITIAL_CHECKLIST, CHECKLIST_AR } from '../app/dvir/lib/dvirConstants';
+import {
+  INITIAL_CHECKLIST,
+  CHECKLIST_AR,
+  CHECKLIST_EN,
+  getChecklistLabels,
+  DVIR_I18N,
+} from '../app/dvir/lib/dvirConstants';
 import { DVIRItemStatus, DVIRChecklistItem, DVIRInspectionReport } from '../app/dvir/types';
 
 describe('DVIR Inspection Domain & Regulatory Selectors (Lot 2 Smoke Tests)', () => {
@@ -24,6 +30,36 @@ describe('DVIR Inspection Domain & Regulatory Selectors (Lot 2 Smoke Tests)', ()
         expect(CHECKLIST_AR[item.code].label.length).toBeGreaterThan(0);
         expect(CHECKLIST_AR[item.code].desc.length).toBeGreaterThan(0);
       }
+    });
+
+    it('fournit des traductions anglaises complètes pour tous les points de contrôle', () => {
+      for (const item of INITIAL_CHECKLIST) {
+        expect(CHECKLIST_EN[item.code]).toBeDefined();
+        expect(CHECKLIST_EN[item.code].label.length).toBeGreaterThan(0);
+        expect(CHECKLIST_EN[item.code].desc.length).toBeGreaterThan(0);
+      }
+    });
+
+    it('getChecklistLabels résout correctement le texte en FR, AR et EN', () => {
+      const sampleItem = INITIAL_CHECKLIST[0]; // TIRES
+      const frLabels = getChecklistLabels(sampleItem.code, 'fr', sampleItem);
+      expect(frLabels.label).toBe(sampleItem.label);
+
+      const arLabels = getChecklistLabels(sampleItem.code, 'ar', sampleItem);
+      expect(arLabels.label).toBe(CHECKLIST_AR.TIRES.label);
+
+      const enLabels = getChecklistLabels(sampleItem.code, 'en', sampleItem);
+      expect(enLabels.label).toBe(CHECKLIST_EN.TIRES.label);
+    });
+
+    it('DVIR_I18N supporte les 3 langues (FR, AR, EN) avec parité des clés principales', () => {
+      expect(DVIR_I18N.fr.pageTitle).toBeDefined();
+      expect(DVIR_I18N.ar.pageTitle).toBeDefined();
+      expect(DVIR_I18N.en.pageTitle).toBeDefined();
+
+      expect(DVIR_I18N.fr.btnSubmit).toBeDefined();
+      expect(DVIR_I18N.ar.btnSubmit).toBeDefined();
+      expect(DVIR_I18N.en.btnSubmit).toBeDefined();
     });
   });
 

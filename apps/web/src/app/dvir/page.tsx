@@ -166,6 +166,7 @@ function DvirContainer() {
             <DvirReportsFeed
               reports={reports}
               selectedAssetId={selectedAssetId}
+              language={language}
             />
           </div>
         </div>

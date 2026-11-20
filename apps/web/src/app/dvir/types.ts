@@ -37,4 +37,4 @@ export interface DvirKpiSummary {
   criticalCount: number;
 }
 
-export type DvirLanguage = 'fr' | 'ar';
+export type DvirLanguage = 'fr' | 'ar' | 'en';

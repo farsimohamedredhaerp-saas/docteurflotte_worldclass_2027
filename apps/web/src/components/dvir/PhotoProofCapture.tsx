@@ -8,7 +8,7 @@ interface PhotoProofCaptureProps {
   itemLabel: string;
   photoUrl?: string;
   onChange: (photoUrl: string | undefined) => void;
-  language?: 'fr' | 'ar';
+  language?: 'fr' | 'ar' | 'en';
 }
 
 /**
@@ -85,7 +85,15 @@ export function PhotoProofCapture({
       sizeNote: 'مضغوطة تلقائياً أقل من 80 ك.ب لشبكات الصحراء',
       modalClose: 'إغلاق',
     },
-  }[language];
+    en: {
+      attachPhoto: 'Defect Photo Proof (Camera / Gallery)',
+      compressing: 'Compressing image locally...',
+      remove: 'Remove',
+      view: 'Enlarge',
+      sizeNote: 'Auto-compressed < 80 KB for low-bandwidth desert networks',
+      modalClose: 'Close',
+    },
+  }[language || 'fr'];
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

@@ -7,7 +7,7 @@ interface SignaturePadProps {
   value?: string | null;
   onChange: (dataUrl: string | null) => void;
   driverName?: string;
-  language?: 'fr' | 'ar';
+  language?: 'fr' | 'ar' | 'en';
 }
 
 export function SignaturePad({
@@ -166,7 +166,17 @@ export function SignaturePad({
       empty: 'التوقيع إلزامي قبل الانطلاق',
       legalNote: 'بصمة زمنية مشفرة • القانون 18-07 والمرسوم التنفيذي 03-223',
     },
-  }[language];
+    en: {
+      title: 'Driver / Technical Inspector Touch Signature',
+      subtitle: 'Sign with your finger or stylus in the box below (Legal DVIR commitment)',
+      placeholder: 'Draw your signature here...',
+      certifiedBy: 'Certified by:',
+      clear: 'Clear signature',
+      signed: 'Signature captured',
+      empty: 'Signature required before departure',
+      legalNote: 'Secure timestamp • Law 18-07 ANPDP & Executive Decree 03-223',
+    },
+  }[language || 'fr'];
 
   return (
     <div
