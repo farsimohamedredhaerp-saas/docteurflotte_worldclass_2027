@@ -742,9 +742,17 @@ a:hover {
 [lang="ar"],
 .font-arabic {
   direction: rtl;
-  text-align: right;
+  text-align: start;
   font-family: var(--df-font-arabic);
   letter-spacing: 0;
+}
+
+/* Bloc d'isolation absolue des valeurs numériques, devises et immatriculations */
+.df-number-isolated {
+  direction: ltr !important;
+  unicode-bidi: isolate !important;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Typographie arabe moderne : neutraliser le letter-spacing qui brise les liaisons cursives et optimiser la hauteur de ligne */

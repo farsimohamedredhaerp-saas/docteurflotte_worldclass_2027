@@ -1,38 +1,54 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Locale } from '../../lib/i18n';
+import { VALID_LOCALES, DEFAULT_LOCALE, type Locale } from '../../locales/constants';
 
 export function LanguageToggle() {
-  const [currentLocale, setCurrentLocale] = useState<Locale>('fr');
+  const [currentLocale, setCurrentLocale] = useState<Locale>(DEFAULT_LOCALE);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem('df_locale') as Locale;
-      if (saved && (saved === 'fr' || saved === 'ar' || saved === 'en')) {
+      if (saved && VALID_LOCALES.includes(saved)) {
         setCurrentLocale(saved);
-        applyLocale(saved);
+        applyLocale(saved, false);
       }
     } catch {
       // LocalStorage non accessible (SSR / sandbox)
     }
   }, []);
 
-  const applyLocale = (loc: Locale) => {
+  const applyLocale = (loc: Locale, shouldDispatch = true) => {
     const isRtl = loc === 'ar';
-    document.documentElement.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
-    document.documentElement.setAttribute('lang', loc);
+    const root = document.documentElement;
+
+    root.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
+    root.setAttribute('lang', loc);
+
+    if (isRtl) {
+      root.classList.add('font-arabic');
+      root.classList.remove('font-sans');
+    } else {
+      root.classList.add('font-sans');
+      root.classList.remove('font-arabic');
+    }
+
     try {
       localStorage.setItem('df_locale', loc);
-      window.dispatchEvent(new CustomEvent('df:locale-changed', { detail: { locale: loc } }));
+      // Persistance par Cookie pour SSR Next.js 15 (zéro flash, zéro hydration mismatch)
+      document.cookie = `df_locale=${loc}; path=/; max-age=31536000; SameSite=Lax`;
+      if (shouldDispatch) {
+        window.dispatchEvent(new CustomEvent('df:locale-changed', { detail: { locale: loc } }));
+      }
     } catch {
       // Ignore
     }
   };
 
   const handleSelect = (loc: Locale) => {
+    if (loc === currentLocale) return;
     setCurrentLocale(loc);
-    applyLocale(loc);
+    applyLocale(loc, true);
   };
 
   return (
@@ -50,6 +66,7 @@ export function LanguageToggle() {
             : 'text-[var(--df-text-muted)] hover:text-[var(--df-text-main)]'
         }`}
         title="Français (Officiel Technique)"
+        aria-pressed={currentLocale === 'fr'}
       >
         FR
       </button>
@@ -63,6 +80,7 @@ export function LanguageToggle() {
             : 'text-[var(--df-text-muted)] hover:text-[var(--df-text-main)]'
         }`}
         title="العربية (RTL - الجزائر)"
+        aria-pressed={currentLocale === 'ar'}
       >
         عر
       </button>
@@ -76,10 +94,10 @@ export function LanguageToggle() {
             : 'text-[var(--df-text-muted)] hover:text-[var(--df-text-main)]'
         }`}
         title="English"
+        aria-pressed={currentLocale === 'en'}
       >
         EN
       </button>
     </div>
   );
 }
-
