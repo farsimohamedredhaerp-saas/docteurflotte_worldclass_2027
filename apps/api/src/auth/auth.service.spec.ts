@@ -106,6 +106,7 @@ describe('AuthService', () => {
               last_name: 'Benali',
               role: UserRole.TENANT_ADMIN,
               is_active: true,
+              preferred_locale: 'ar',
               created_at: new Date(),
             },
           ],
@@ -120,11 +121,13 @@ describe('AuthService', () => {
         adminFirstName: 'Amine',
         adminLastName: 'Benali',
         activityPack: ActivityPack.TRANSPORT,
+        preferredLocale: 'ar',
       });
 
       expect(response).toBeDefined();
       expect(response.accessToken).toBe('mock.jwt.token');
       expect(response.user.email).toBe('admin@flotte.dz');
+      expect(response.user.preferredLocale).toBe('ar');
       expect(response.tenant.name).toBe('Flotte Express');
       expect(response.tenant.isSetupCompleted).toBe(false);
       expect(mockClient.release).toHaveBeenCalled();
@@ -191,6 +194,7 @@ describe('AuthService', () => {
             last_name: 'Benali',
             role: UserRole.TENANT_ADMIN,
             is_active: true,
+            preferred_locale: 'ar',
             created_at: new Date(),
             tenant_name: 'Flotte Express',
             tenant_slug: 'flotte-express',
@@ -209,7 +213,30 @@ describe('AuthService', () => {
       expect(res).toBeDefined();
       expect(res.accessToken).toBe('mock.jwt.token');
       expect(res.user.email).toBe('admin@flotte.dz');
+      expect(res.user.preferredLocale).toBe('ar');
       expect(res.tenant.isSetupCompleted).toBe(true);
+    });
+  });
+
+  describe('updatePreferredLocale', () => {
+    it('should update preferred locale within tenant context and return success', async () => {
+      mockDatabaseService.withTenantContext.mockImplementation(async (tenantId: string, fn: any) => {
+        const client = { query: jest.fn().mockResolvedValue({ rowCount: 1 }) };
+        return fn(client);
+      });
+
+      const res = await authService.updatePreferredLocale('user-1', 'tenant-1', 'ar');
+      expect(res).toEqual({ success: true, preferredLocale: 'ar' });
+    });
+
+    it('should fallback to fr for invalid locale', async () => {
+      mockDatabaseService.withTenantContext.mockImplementation(async (tenantId: string, fn: any) => {
+        const client = { query: jest.fn().mockResolvedValue({ rowCount: 1 }) };
+        return fn(client);
+      });
+
+      const res = await authService.updatePreferredLocale('user-1', 'tenant-1', 'invalid_locale');
+      expect(res).toEqual({ success: true, preferredLocale: 'fr' });
     });
   });
 });

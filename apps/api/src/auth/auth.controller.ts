@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Put,
   Req,
   UseGuards,
   ValidationPipe,
@@ -12,6 +13,7 @@ import {
 import { AuthService } from './auth.service';
 import { RegisterTenantDto } from './dto/register-tenant.dto';
 import { LoginDto } from './dto/login.dto';
+import { UpdateLocaleDto } from './dto/update-locale.dto';
 import { JwtAuthGuard, AuthenticatedRequest } from './auth.guard';
 import { AuthResponse, UserProfileResponse } from '@docteurflotte/contracts';
 
@@ -43,5 +45,17 @@ export class AuthController {
     const userId = req.user?.sub || '';
     const tenantId = req.user?.tenantId || req.tenantId || '';
     return this.authService.getProfile(userId, tenantId);
+  }
+
+  @Put('preferred-locale')
+  @UseGuards(JwtAuthGuard)
+  async updatePreferredLocale(
+    @Req() req: AuthenticatedRequest,
+    @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+    dto: UpdateLocaleDto,
+  ): Promise<{ success: boolean; preferredLocale: string }> {
+    const userId = req.user?.sub || '';
+    const tenantId = req.user?.tenantId || req.tenantId || '';
+    return this.authService.updatePreferredLocale(userId, tenantId, dto.locale);
   }
 }

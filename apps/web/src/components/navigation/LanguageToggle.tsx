@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { VALID_LOCALES, DEFAULT_LOCALE, type Locale } from '../../locales/constants';
+import { AuthClient } from '../../lib/api-auth';
 
 export function LanguageToggle() {
   const [currentLocale, setCurrentLocale] = useState<Locale>(DEFAULT_LOCALE);
@@ -39,6 +40,7 @@ export function LanguageToggle() {
       document.cookie = `df_locale=${loc}; path=/; max-age=31536000; SameSite=Lax`;
       if (shouldDispatch) {
         window.dispatchEvent(new CustomEvent('df:locale-changed', { detail: { locale: loc } }));
+        AuthClient.updatePreferredLocale(loc);
       }
     } catch {
       // Ignore

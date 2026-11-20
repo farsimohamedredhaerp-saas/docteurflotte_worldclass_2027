@@ -79,11 +79,16 @@ export class AuthService {
       // Configuration RLS locale pour la transaction
       await client.query('SELECT set_config($1, $2, true)', ['app.current_tenant_id', tenant.id]);
 
+      const preferredLocale =
+        dto.preferredLocale && ['fr', 'ar', 'en'].includes(dto.preferredLocale)
+          ? dto.preferredLocale
+          : 'fr';
+
       // 2. Création de l'utilisateur Administrateur du Tenant
       const userRes = await client.query(
-        `INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, role, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, tenant_id, email, first_name, last_name, role, is_active, created_at`,
+        `INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, role, is_active, preferred_locale)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, tenant_id, email, first_name, last_name, role, is_active, preferred_locale, created_at`,
         [
           tenant.id,
           dto.adminEmail.toLowerCase().trim(),
@@ -92,6 +97,7 @@ export class AuthService {
           dto.adminLastName.trim(),
           UserRole.TENANT_ADMIN,
           true,
+          preferredLocale,
         ],
       );
       const user = userRes.rows[0];
@@ -113,6 +119,7 @@ export class AuthService {
         lastName: user.last_name,
         role: user.role as UserRole,
         isActive: user.is_active,
+        preferredLocale: user.preferred_locale || 'fr',
         createdAt: user.created_at.toISOString(),
       };
 
@@ -121,6 +128,7 @@ export class AuthService {
         tenantId: tenant.id,
         email: user.email,
         role: user.role as UserRole,
+        preferredLocale: user.preferred_locale || 'fr',
       });
 
       return {
@@ -155,7 +163,7 @@ export class AuthService {
     const email = dto.email.toLowerCase().trim();
 
     let queryText = `
-      SELECT u.id, u.tenant_id, u.email, u.password_hash, u.first_name, u.last_name, u.role, u.is_active, u.created_at,
+      SELECT u.id, u.tenant_id, u.email, u.password_hash, u.first_name, u.last_name, u.role, u.is_active, u.preferred_locale, u.created_at,
              t.name as tenant_name, t.slug as tenant_slug, t.status as tenant_status, t.activity_pack,
              s.is_setup_completed
       FROM users u
@@ -201,6 +209,7 @@ export class AuthService {
       lastName: row.last_name,
       role: row.role as UserRole,
       isActive: row.is_active,
+      preferredLocale: row.preferred_locale || 'fr',
       createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
     };
 
@@ -209,6 +218,7 @@ export class AuthService {
       tenantId: row.tenant_id,
       email: row.email,
       role: row.role as UserRole,
+      preferredLocale: row.preferred_locale || 'fr',
     });
 
     return {
@@ -231,7 +241,7 @@ export class AuthService {
   async getProfile(userId: string, tenantId: string): Promise<UserProfileResponse> {
     return this.databaseService.withTenantContext(tenantId, async (client) => {
       const userRes = await client.query(
-        `SELECT id, tenant_id, email, first_name, last_name, role, is_active, created_at
+        `SELECT id, tenant_id, email, first_name, last_name, role, is_active, preferred_locale, created_at
          FROM users WHERE id = $1`,
         [userId],
       );
@@ -260,10 +270,31 @@ export class AuthService {
           lastName: user.last_name,
           role: user.role,
           isActive: user.is_active,
+          preferredLocale: user.preferred_locale || 'fr',
           createdAt: user.created_at.toISOString(),
         },
         tenant,
       };
+    });
+  }
+
+  /**
+   * Met à jour la préférence linguistique (fr, ar, en) de l'utilisateur connecté dans PostgreSQL.
+   */
+  async updatePreferredLocale(
+    userId: string,
+    tenantId: string,
+    locale: string,
+  ): Promise<{ success: boolean; preferredLocale: string }> {
+    const validLocales = ['fr', 'ar', 'en'];
+    const sanitized = validLocales.includes(locale) ? locale : 'fr';
+
+    return this.databaseService.withTenantContext(tenantId, async (client) => {
+      await client.query(
+        `UPDATE users SET preferred_locale = $1, updated_at = NOW() WHERE id = $2`,
+        [sanitized, userId],
+      );
+      return { success: true, preferredLocale: sanitized };
     });
   }
 

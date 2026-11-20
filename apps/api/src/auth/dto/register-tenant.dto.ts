@@ -32,4 +32,8 @@ export class RegisterTenantDto implements IRegisterTenantDto {
   @IsString()
   @IsOptional()
   currency?: string;
+
+  @IsString()
+  @IsOptional()
+  preferredLocale?: string;
 }

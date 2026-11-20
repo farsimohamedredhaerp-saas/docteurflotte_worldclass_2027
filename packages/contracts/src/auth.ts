@@ -20,6 +20,7 @@ export interface AuthUser {
   role: UserRole;
   isActive: boolean;
   createdAt: string;
+  preferredLocale?: string;
 }
 
 export interface RegisterTenantDto {
@@ -31,6 +32,7 @@ export interface RegisterTenantDto {
   activityPack: ActivityPack;
   countryCode?: string;
   currency?: string;
+  preferredLocale?: string;
 }
 
 export interface LoginDto {
@@ -66,6 +68,7 @@ export interface JwtPayload {
   tenantId: string;
   email: string;
   role: UserRole;
+  preferredLocale?: string;
   iat?: number;
   exp?: number;
 }

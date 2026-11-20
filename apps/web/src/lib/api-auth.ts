@@ -153,10 +153,40 @@ export class AuthClient {
         localStorage.setItem('df_auth_token', auth.accessToken);
         localStorage.setItem('df_auth_user', JSON.stringify(auth.user));
         localStorage.setItem('df_auth_tenant', JSON.stringify(auth.tenant));
+
+        // Synchronisation automatique de la langue préférée de l'utilisateur
+        if (auth.user?.preferredLocale && ['fr', 'ar', 'en'].includes(auth.user.preferredLocale)) {
+          const loc = auth.user.preferredLocale;
+          localStorage.setItem('df_locale', loc);
+          document.cookie = `df_locale=${loc}; path=/; max-age=31536000; SameSite=Lax`;
+          window.dispatchEvent(new CustomEvent('df:locale-changed', { detail: { locale: loc } }));
+        }
+
         window.dispatchEvent(new CustomEvent('auth:session-changed', { detail: auth }));
       } catch (err) {
         console.error('[AuthClient] Erreur lors de la sauvegarde de session:', err);
       }
+    }
+  }
+
+  static async updatePreferredLocale(locale: string): Promise<void> {
+    const session = this.getSession();
+    if (!session.token) return;
+    try {
+      await fetch(`${API_BASE_URL}/auth/preferred-locale`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ locale }),
+      });
+      if (session.user) {
+        session.user.preferredLocale = locale;
+        localStorage.setItem('df_auth_user', JSON.stringify(session.user));
+      }
+    } catch {
+      // Échec silencieux si hors-ligne ou serveur distant injoignable
     }
   }
 

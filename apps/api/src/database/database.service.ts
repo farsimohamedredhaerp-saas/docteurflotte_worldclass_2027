@@ -191,10 +191,13 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         last_name VARCHAR(100) NOT NULL,
         role VARCHAR(50) NOT NULL DEFAULT 'TENANT_ADMIN',
         is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        preferred_locale VARCHAR(10) NOT NULL DEFAULT 'fr',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         CONSTRAINT uq_tenant_user_email UNIQUE (tenant_id, email)
       );
+
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_locale VARCHAR(10) NOT NULL DEFAULT 'fr';
 
       CREATE INDEX IF NOT EXISTS idx_users_tenant_id ON users(tenant_id);
       CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
