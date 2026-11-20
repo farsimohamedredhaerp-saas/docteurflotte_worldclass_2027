@@ -51,3 +51,4 @@ export const arDecisions: typeof frDecisions = {
     generateWorkOrder: "إنشاء أمر صيانة",
   },
 };
+

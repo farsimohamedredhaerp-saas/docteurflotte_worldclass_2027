@@ -49,3 +49,4 @@ export const frDecisions = {
     generateWorkOrder: "Générer Ordre de Travail",
   },
 };
+

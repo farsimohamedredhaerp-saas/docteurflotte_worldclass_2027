@@ -4,6 +4,7 @@ import React from 'react';
 import { RegulatoryMissionOrderData } from '@docteurflotte/contracts';
 import { MissionOrderQrCode } from './MissionOrderQrCode';
 import { IconFileText, IconAlertTriangle } from '../navigation/TechIcons';
+import { formatGregorianDate } from '@/lib/formatters';
 
 interface PrintableMissionOrderProps {
   order: RegulatoryMissionOrderData;
@@ -83,7 +84,7 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
           padding: '24px 32px',
           borderRadius: '4px',
           boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-          fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
+          fontFamily: "var(--df-font-arabic), 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
           maxWidth: '850px',
           margin: '0 auto',
           border: '2px solid #0f172a',
@@ -121,7 +122,7 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
               ORDRE DE MISSION DE TRANSPORT ROUTIER
             </div>
             <div style={{ fontSize: '12px', fontWeight: 700, color: '#0369a1', marginTop: '2px' }}>
-              N° OFFICIEL : {order.orderNumber}
+              N° OFFICIEL : <bdi dir="ltr" className="df-number-isolated font-mono">{order.orderNumber}</bdi>
             </div>
           </div>
         </div>
@@ -141,13 +142,13 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
               </div>
             )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', fontSize: '10.5px', marginTop: '6px', color: '#334155' }}>
-              <div>NIF : <strong>{order.companyInfo.nif}</strong></div>
-              <div>NIS : <strong>{order.companyInfo.nis}</strong></div>
-              <div>RC : <strong>{order.companyInfo.rcNumber}</strong></div>
-              <div>AI : <strong>{order.companyInfo.aiNumber}</strong></div>
+              <div>NIF : <strong dir="ltr" className="df-number-isolated font-mono">{order.companyInfo.nif}</strong></div>
+              <div>NIS : <strong dir="ltr" className="df-number-isolated font-mono">{order.companyInfo.nis}</strong></div>
+              <div>RC : <strong dir="ltr" className="df-number-isolated font-mono">{order.companyInfo.rcNumber}</strong></div>
+              <div>AI : <strong dir="ltr" className="df-number-isolated font-mono">{order.companyInfo.aiNumber}</strong></div>
             </div>
             <div style={{ fontSize: '10.5px', color: '#475569', marginTop: '4px' }}>
-              Siège Social : Wilaya de {order.companyInfo.headquartersWilayaName} ({order.companyInfo.headquartersWilayaCode})
+              Siège Social : Wilaya de {order.companyInfo.headquartersWilayaName} (<bdi dir="ltr" className="df-number-isolated font-mono">{order.companyInfo.headquartersWilayaCode}</bdi>)
             </div>
           </div>
 
@@ -156,10 +157,10 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
               Validité Réglementaire (الصلاحية)
             </div>
             <div style={{ fontSize: '11px', color: '#334155', marginBottom: '4px' }}>
-              Date d&apos;émission : <strong>{new Date(order.issueDateIso).toLocaleString('fr-DZ')}</strong>
+              Date d&apos;émission : <strong dir="ltr" className="df-number-isolated">{formatGregorianDate(order.issueDateIso, 'fr', { dateStyle: 'short', timeStyle: 'short' })}</strong>
             </div>
             <div style={{ fontSize: '11px', color: '#dc2626', fontWeight: 700, marginBottom: '6px' }}>
-              Valide jusqu&apos;au : {new Date(order.validUntilIso).toLocaleString('fr-DZ')}
+              Valide jusqu&apos;au : <strong dir="ltr" className="df-number-isolated">{formatGregorianDate(order.validUntilIso, 'fr', { dateStyle: 'short', timeStyle: 'short' })}</strong>
             </div>
             <div style={{ fontSize: '9.5px', color: '#64748b', fontStyle: 'italic', background: '#e2e8f0', padding: '4px 6px', borderRadius: '3px', display: 'flex', alignItems: 'center', gap: '4px' }}>
               <IconAlertTriangle size={11} className="text-amber-600 shrink-0" />
@@ -176,23 +177,23 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
               2. Véhicule Affecté (المركبة المخصصة)
             </div>
             <div style={{ fontSize: '13px', fontWeight: 800, color: '#0f172a', display: 'flex', justifyContent: 'space-between' }}>
-              <span>Matricule : {order.vehicle.registrationPlate}</span>
+              <span>Matricule : <bdi dir="ltr" className="df-number-isolated font-mono">{order.vehicle.registrationPlate}</bdi></span>
               <span style={{ fontSize: '11px', background: '#dcfce7', color: '#166534', padding: '1px 6px', borderRadius: '3px' }}>ENACTA OK</span>
             </div>
             <div style={{ fontSize: '11px', color: '#334155', marginTop: '2px' }}>
               Marque & Modèle : <strong>{order.vehicle.makeModel}</strong>
             </div>
             <div style={{ fontSize: '10.5px', color: '#475569', marginTop: '2px' }}>
-              N° Châssis (VIN) : <code>{order.vehicle.chassisVin}</code>
+              N° Châssis (VIN) : <code dir="ltr" className="df-number-isolated font-mono">{order.vehicle.chassisVin}</code>
             </div>
             <div style={{ fontSize: '10px', color: '#334155', marginTop: '4px' }}>
               Catégorie : <strong>{order.vehicle.category}</strong>
             </div>
             <div style={{ fontSize: '10px', color: '#334155', marginTop: '2px' }}>
-              Contrôle ENACTA valide jusqu&apos;au : <strong>{order.vehicle.enactaExpiryDate}</strong>
+              Contrôle ENACTA valide jusqu&apos;au : <strong dir="ltr" className="df-number-isolated">{order.vehicle.enactaExpiryDate}</strong>
             </div>
             <div style={{ fontSize: '10px', color: '#334155', marginTop: '2px' }}>
-              Assurance : <strong>{order.vehicle.insuranceCompany}</strong> (Police #{order.vehicle.insurancePolicyNumber})
+              Assurance : <strong>{order.vehicle.insuranceCompany}</strong> (Police #<bdi dir="ltr" className="df-number-isolated font-mono">{order.vehicle.insurancePolicyNumber}</bdi>)
             </div>
           </div>
 
@@ -205,19 +206,19 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
               {order.driver.fullName}
             </div>
             <div style={{ fontSize: '10.5px', color: '#475569', marginTop: '2px' }}>
-              NIN (N° d&apos;Identité Nationale) : <strong>{order.driver.nationalIdNumber}</strong>
+              NIN (N° d&apos;Identité Nationale) : <strong dir="ltr" className="df-number-isolated font-mono">{order.driver.nationalIdNumber}</strong>
             </div>
             <div style={{ fontSize: '11px', color: '#334155', marginTop: '3px' }}>
               Permis de Conduire Catégories : <strong>{order.driver.licenseCategory}</strong>
             </div>
             {order.driver.brevetProfessionnelNumber && (
               <div style={{ fontSize: '10.5px', color: '#0284c7', marginTop: '3px' }}>
-                Brevet Professionnel : <strong>{order.driver.brevetProfessionnelNumber}</strong>
+                Brevet Professionnel : <strong dir="ltr" className="df-number-isolated font-mono">{order.driver.brevetProfessionnelNumber}</strong>
               </div>
             )}
             {order.driver.adrHazmatCertificateNumber ? (
               <div style={{ fontSize: '10.5px', color: '#dc2626', fontWeight: 700, marginTop: '3px' }}>
-                Certificat ADR Matières Dangereuses : #{order.driver.adrHazmatCertificateNumber}
+                Certificat ADR Matières Dangereuses : #<bdi dir="ltr" className="df-number-isolated font-mono">{order.driver.adrHazmatCertificateNumber}</bdi>
               </div>
             ) : (
               <div style={{ fontSize: '10px', color: '#64748b', marginTop: '3px' }}>
@@ -240,7 +241,7 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
                 {order.mission.originName}
               </div>
               <div style={{ fontSize: '10px', color: '#475569' }}>
-                Wilaya N° {order.mission.originWilayaCode}
+                Wilaya N° <bdi dir="ltr" className="df-number-isolated font-mono">{order.mission.originWilayaCode}</bdi>
               </div>
             </div>
 
@@ -250,7 +251,7 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
                 {order.mission.destinationName}
               </div>
               <div style={{ fontSize: '10px', color: '#475569' }}>
-                Wilaya N° {order.mission.destinationWilayaCode}
+                Wilaya N° <bdi dir="ltr" className="df-number-isolated font-mono">{order.mission.destinationWilayaCode}</bdi>
               </div>
             </div>
 
@@ -260,14 +261,14 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
                 {order.mission.cargoNature}
               </div>
               <div style={{ fontSize: '10.5px', color: '#334155' }}>
-                Charge utile déclarée : <strong>{order.mission.cargoWeightTons} Tonnes</strong> | Distance : <strong>{order.mission.routeDistanceKm} km</strong>
+                Charge utile déclarée : <strong dir="ltr" className="df-number-isolated font-mono">{order.mission.cargoWeightTons}</strong> Tonnes | Distance : <strong dir="ltr" className="df-number-isolated font-mono">{order.mission.routeDistanceKm}</strong> km
               </div>
             </div>
           </div>
 
           {order.mission.transitWilayaCodes && order.mission.transitWilayaCodes.length > 0 && (
             <div style={{ marginTop: '8px', fontSize: '10px', color: '#475569', borderTop: '1px dashed #cbd5e1', paddingTop: '4px' }}>
-              Corridor de transit approuvé (Wilayas) : <strong>{order.mission.transitWilayaCodes.join(', ')}</strong>
+              Corridor de transit approuvé (Wilayas) : <strong dir="ltr" className="df-number-isolated font-mono">{order.mission.transitWilayaCodes.join(', ')}</strong>
             </div>
           )}
         </div>
@@ -293,7 +294,7 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
             Le présent document électronique est signé de manière infalsifiable via clé cryptographique souveraine. 
             Il tient lieu d&apos;Ordre de Mission légal pour la conduite sur tout le réseau routier national des 58 Wilayas.
             <div style={{ fontFamily: 'monospace', fontSize: '8.5px', background: '#f1f5f9', padding: '4px 6px', borderRadius: '3px', marginTop: '6px', color: '#0f172a', wordBreak: 'break-all' }}>
-              JETON HMAC : {order.offlineSignatureToken}
+              JETON HMAC : <span dir="ltr" className="df-number-isolated font-mono">{order.offlineSignatureToken}</span>
             </div>
             <div style={{ marginTop: '4px', fontSize: '8.5px', color: '#64748b' }}>
               Généré par la plateforme souveraine DocteurFlotte™ — Hébergement Local Algérie
@@ -311,7 +312,7 @@ export function PrintableMissionOrder({ order, onClose }: PrintableMissionOrderP
               </div>
             </div>
             <div style={{ fontSize: '8.5px', color: '#64748b' }}>
-              Fait à Alger, le {new Date(order.issueDateIso).toLocaleDateString('fr-DZ')}
+              Fait à Alger, le <span dir="ltr" className="df-number-isolated">{formatGregorianDate(order.issueDateIso, 'fr', { dateStyle: 'short' })}</span>
             </div>
           </div>
         </div>

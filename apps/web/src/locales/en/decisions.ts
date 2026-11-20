@@ -51,3 +51,4 @@ export const enDecisions: typeof frDecisions = {
     generateWorkOrder: "Generate Work Order",
   },
 };
+
