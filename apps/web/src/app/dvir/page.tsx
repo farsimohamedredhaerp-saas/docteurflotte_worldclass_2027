@@ -1,9 +1,10 @@
 'use client';
 
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { Navbar } from '@/components/navigation/Navbar';
 import { NotificationBanner } from '@/components/ui/NotificationBanner';
+import { useI18n } from '@/lib/i18n';
 import DvirLoading from './loading';
 
 import { useDvirData } from './hooks/useDvirData';
@@ -23,6 +24,8 @@ const LegacyDvirPage = dynamic(
 );
 
 function DvirContainer() {
+  const { locale, setLocale, dir, isRtl } = useI18n();
+
   const {
     vehicles,
     reports,
@@ -62,14 +65,38 @@ function DvirContainer() {
     hasCritical,
   } = useDvirForm(vehicles);
 
+  // Synchronisation bidirectionnelle fluide entre le contexte global i18n et le formulaire DVIR
+  useEffect(() => {
+    if (locale && (locale === 'fr' || locale === 'ar' || locale === 'en') && locale !== language) {
+      setLanguage(locale as any);
+    }
+  }, [locale, language, setLanguage]);
+
+  const handleLanguageChange = (newLang: 'fr' | 'ar' | 'en') => {
+    setLanguage(newLang);
+    setLocale(newLang);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAssetId) {
-      notification.notifyWarning('Veuillez sélectionner un véhicule avant de soumettre.');
+      notification.notifyWarning(
+        language === 'ar'
+          ? 'يرجى اختيار مركبة من الحظيرة قبل إرسال محضر الفحص.'
+          : language === 'en'
+          ? 'Please select a vehicle before submitting inspection.'
+          : 'Veuillez sélectionner un véhicule avant de soumettre.'
+      );
       return;
     }
     if (!signatureDataUrl) {
-      notification.notifyWarning('La signature du chauffeur est obligatoire pour certifier le DVIR.');
+      notification.notifyWarning(
+        language === 'ar'
+          ? 'توقيع السائق الرقمي إلزامي للمصادقة القانونية على محضر DVIR.'
+          : language === 'en'
+          ? 'Driver signature is required to certify the DVIR inspection.'
+          : 'La signature du chauffeur est obligatoire pour certifier le DVIR.'
+      );
       return;
     }
 
@@ -114,7 +141,7 @@ function DvirContainer() {
       <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-16">
         <DvirHeader
           language={language}
-          onLanguageChange={setLanguage}
+          onLanguageChange={handleLanguageChange}
           isOnline={isOnline}
           offlineCount={offlineQueue.length}
           isSyncingOffline={isSyncingOffline}

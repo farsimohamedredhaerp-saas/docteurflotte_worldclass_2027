@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { UserRole } from '@docteurflotte/contracts';
 import { NavbarSession } from '../../lib/api-auth';
+import { useI18n } from '../../lib/i18n';
 import {
   IconTruck,
   IconWrench,
@@ -120,7 +121,54 @@ const MOBILE_CATEGORIES: MobileCategory[] = [
   },
 ];
 
+const MOBILE_ITEM_KEYS: Record<string, string> = {
+  'Inventaire des Actifs': 'navigation.items.assetsInventory',
+  'Chantiers & Engins BTP': 'navigation.items.chantiers',
+  'Agriculture Saharienne & Forages': 'navigation.items.agriculture',
+  'Mines, Carrières & Pneus OTR': 'navigation.items.mining',
+  'Transport TMD & Hydrocarbures': 'navigation.items.tmd',
+  'Location & Rental Flotte': 'navigation.items.rental',
+  'Logistique & POD (LVE)': 'navigation.items.logistics',
+  'Compteurs & Métrologie': 'navigation.items.meters',
+  'Jumeau Numérique & RUL': 'navigation.items.digitalTwin',
+  'Conducteurs & Affectations': 'navigation.items.drivers',
+  'Dispatch & Ordres de Mission': 'navigation.items.dispatch',
+  'Référentiel OEM RMI': 'navigation.items.oemScraper',
+  'Cockpit Maintenance 5.0': 'navigation.items.maintenanceCockpit',
+  'Maintenance 5.0 Cognitive': 'navigation.items.maintenanceCognitive',
+  'Pièces & Magasins Atelier': 'navigation.items.parts',
+  'Ask DocteurFlotte (Copilote)': 'navigation.items.copilot',
+  'DVIR Inspection Numérique': 'navigation.items.dvir',
+  'Ordres de Travail (OT)': 'navigation.items.workOrders',
+  'Conformité ENACTA': 'navigation.items.compliance',
+  'Tableau Décisionnel (ADS)': 'navigation.items.decisions',
+  'Live Cockpit GIS': 'navigation.items.liveCockpit',
+  'Tactical HUD Châssis': 'navigation.items.tacticalHud',
+  'Console Traccar Live': 'navigation.items.fleetLive',
+  'Scanner Carburant Naftal': 'navigation.items.fuelScanner',
+  'Éco-Conduite & Gaspillage': 'navigation.items.ecoDriving',
+  'Chaîne du Froid & Reefers': 'navigation.items.coldChain',
+  'Matériels & Protocoles': 'navigation.items.hardware',
+  'Conformité Fiscale & G50': 'navigation.items.fiscal',
+  'TCO & Coût au km / h': 'navigation.items.tco',
+  'Sinistres, Amendes & Assurances': 'navigation.items.claims',
+  'Écarts Budgétaires': 'navigation.items.budgetVariances',
+  'Coût du Risque d’Inaction': 'navigation.items.inactionRisk',
+  'Configuration Tenant': 'navigation.items.tenantConfig',
+  'Données & Purge Démo': 'navigation.items.demoPurge',
+  'Assistant d’Onboarding': 'navigation.items.onboardingWizard',
+  'Console SuperAdmin': 'navigation.items.superadminConsole',
+  'Surveillance IA Ollama': 'navigation.items.aiObservability',
+  'Organisations & Tenants': 'navigation.items.tenants',
+  'Moteur Décisionnel': 'navigation.items.decisionEngineAdmin',
+  'Barèmes Fiscaux & Naftal': 'navigation.items.fiscalRatesAdmin',
+  'Passerelles Télématiques': 'navigation.items.telematicsGateways',
+  'Piste d’Audit Immuable': 'navigation.items.auditTrail',
+  'Guide d’Architecture': 'navigation.items.architectureGuide',
+};
+
 export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerProps) {
+  const { t, isRtl } = useI18n();
   const [expandedId, setExpandedId] = useState<string | null>('assets');
 
   const isAdmin =
@@ -155,7 +203,9 @@ export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerPro
         bottom: 0,
         zIndex: 2000,
         display: 'flex',
+        flexDirection: isRtl ? 'row-reverse' : 'row',
       }}
+      dir={isRtl ? 'rtl' : 'ltr'}
     >
       {/* FOND GRISÉ / BACKDROP */}
       <div
@@ -179,11 +229,13 @@ export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerPro
           width: 'min(340px, 85vw)',
           height: '100%',
           background: 'var(--df-bg-surface-1)',
-          borderRight: '1px solid var(--df-border-focus)',
-          boxShadow: '4px 0 24px rgba(0, 0, 0, 0.4)',
+          borderRight: isRtl ? 'none' : '1px solid var(--df-border-focus)',
+          borderLeft: isRtl ? '1px solid var(--df-border-focus)' : 'none',
+          boxShadow: isRtl ? '-4px 0 24px rgba(0, 0, 0, 0.4)' : '4px 0 24px rgba(0, 0, 0, 0.4)',
           display: 'flex',
           flexDirection: 'column',
           zIndex: 2001,
+          textAlign: isRtl ? 'right' : 'left',
         }}
       >
         {/* EN-TÊTE DU TIROIR */}
@@ -251,7 +303,7 @@ export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerPro
             }}
           >
             <IconNavigation size={14} strokeWidth={2} style={{ color: 'var(--df-status-ok)' }} />
-            <span>Ouvrir le Cockpit Live GIS</span>
+            <span>{t('navigation.liveCockpitBtn')}</span>
           </Link>
         </div>
 
@@ -260,6 +312,8 @@ export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerPro
           {MOBILE_CATEGORIES.map((cat) => {
             if (cat.requiresAdmin && !isAdmin) return null;
             const isExpanded = expandedId === cat.id;
+            const catKey = cat.id === 'control-plane' ? 'controlPlane' : cat.id;
+            const catLabel = t(`navigation.categories.${catKey}.label`);
 
             return (
               <div key={cat.id} style={{ marginBottom: '0.5rem' }}>
@@ -280,12 +334,12 @@ export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerPro
                     fontSize: '0.85rem',
                     fontWeight: 700,
                     cursor: 'pointer',
-                    textAlign: 'left',
+                    textAlign: isRtl ? 'right' : 'left',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <span style={{ color: 'var(--df-accent-blue)' }}>{cat.icon}</span>
-                    <span>{cat.label}</span>
+                    <span>{catLabel}</span>
                   </div>
                   <span
                     style={{
@@ -300,46 +354,52 @@ export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerPro
                 {isExpanded && (
                   <div
                     style={{
-                      padding: '0.4rem 0 0.4rem 1rem',
+                      padding: isRtl ? '0.4rem 1rem 0.4rem 0' : '0.4rem 0 0.4rem 1rem',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '0.35rem',
                     }}
                   >
-                    {cat.items.map((item, idx) => (
-                      <Link
-                        key={idx}
-                        href={item.href}
-                        onClick={onClose}
-                        style={{
-                          textDecoration: 'none',
-                          padding: '0.4rem 0.5rem',
-                          borderRadius: 'var(--df-radius-xs)',
-                          fontSize: '0.80rem',
-                          color: 'var(--df-text-secondary)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          background: 'var(--df-bg-surface-2)',
-                        }}
-                      >
-                        <span>{item.title}</span>
-                        {item.badge && (
-                          <span
-                            style={{
-                              fontSize: '0.62rem',
-                              fontWeight: 700,
-                              padding: '1px 5px',
-                              borderRadius: 'var(--df-radius-full)',
-                              background: 'var(--df-accent-blue-subtle)',
-                              color: 'var(--df-accent-blue)',
-                            }}
-                          >
-                            {item.badge}
-                          </span>
-                        )}
-                      </Link>
-                    ))}
+                    {cat.items.map((item, idx) => {
+                      const itemTitleKey = MOBILE_ITEM_KEYS[item.title];
+                      const itemTitle = itemTitleKey ? t(itemTitleKey) : item.title;
+
+                      return (
+                        <Link
+                          key={idx}
+                          href={item.href}
+                          onClick={onClose}
+                          style={{
+                            textDecoration: 'none',
+                            padding: '0.4rem 0.5rem',
+                            borderRadius: 'var(--df-radius-xs)',
+                            fontSize: '0.80rem',
+                            color: 'var(--df-text-secondary)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            background: 'var(--df-bg-surface-2)',
+                            textAlign: isRtl ? 'right' : 'left',
+                          }}
+                        >
+                          <span>{itemTitle}</span>
+                          {item.badge && (
+                            <span
+                              style={{
+                                fontSize: '0.62rem',
+                                fontWeight: 700,
+                                padding: '1px 5px',
+                                borderRadius: 'var(--df-radius-full)',
+                                background: 'var(--df-accent-blue-subtle)',
+                                color: 'var(--df-accent-blue)',
+                              }}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
                   </div>
                 )}
               </div>

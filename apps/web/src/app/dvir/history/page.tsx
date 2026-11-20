@@ -12,9 +12,12 @@ import { DVIRInspectionReport } from '../types';
 import { useDemoMode } from '@/context/DemoModeContext';
 import { AuthClient } from '@/lib/api-auth';
 import { FleetIntelligenceClient } from '@/lib/api-fleet-intelligence';
+import { useI18n } from '@/lib/i18n';
+import { formatNumber, formatGregorianDate } from '@/lib/formatters';
 
 export default function DvirHistoryPage() {
   const { isDemoMode } = useDemoMode();
+  const { t, locale, isRtl, dir } = useI18n();
   const [reports, setReports] = useState<DVIRInspectionReport[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -74,7 +77,10 @@ export default function DvirHistoryPage() {
   }, [reports, statusFilter, searchQuery]);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#090D16] dark:text-slate-100 transition-colors">
+    <div
+      className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#090D16] dark:text-slate-100 transition-colors"
+      dir={dir}
+    >
       <Navbar />
 
       <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-16">
@@ -86,18 +92,18 @@ export default function DvirHistoryPage() {
                 href="/dvir"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline mb-2"
               >
-                <span>← Retour au Cockpit d’Inspection DVIR</span>
+                <span>{t('dvir.history.backToCockpit')}</span>
               </Link>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
-                Registre Immuable des Inspections DVIR
+                {t('dvir.history.title')}
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                Traçabilité des fiches certifiées, signatures horodatées et dossiers de consignation atelier.
+                {t('dvir.history.subtitle')}
               </p>
             </div>
 
             <Badge variant="neutral">
-              {reports.length} Rapport{reports.length > 1 ? 's' : ''} Archivé{reports.length > 1 ? 's' : ''}
+              {reports.length} {t('dvir.history.archivedCount')}
             </Badge>
           </div>
         </section>
@@ -108,16 +114,16 @@ export default function DvirHistoryPage() {
             <SearchInput
               value={searchQuery}
               onChange={setSearchQuery}
-              placeholder="Rechercher par véhicule, chauffeur, OT..."
+              placeholder={t('dvir.history.searchPlaceholder')}
               shortcutKey="/"
             />
           </div>
 
           <div className="flex items-center gap-1.5">
             {[
-              { id: 'ALL', label: 'Toutes les Fiches' },
-              { id: 'PASS', label: 'Conformes' },
-              { id: 'CRITICAL', label: 'Défauts Critiques' },
+              { id: 'ALL', label: t('dvir.history.filterAll') },
+              { id: 'PASS', label: t('dvir.history.filterPass') },
+              { id: 'CRITICAL', label: t('dvir.history.filterCritical') },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -139,13 +145,15 @@ export default function DvirHistoryPage() {
         {isLoading ? (
           <div className="py-20 text-center">
             <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-blue-600 border-r-transparent align-[-0.125em]" />
-            <p className="mt-4 text-xs font-medium text-slate-500">Chargement du registre...</p>
+            <p className="mt-4 text-xs font-medium text-slate-500">
+              {locale === 'ar' ? 'جارٍ تحميل السجل...' : locale === 'en' ? 'Loading inspection records...' : 'Chargement du registre...'}
+            </p>
           </div>
         ) : filteredReports.length === 0 ? (
           <EmptyState
             icon={IconFileText}
-            title="Aucune inspection trouvée"
-            description="Aucun rapport d'inspection ne correspond à vos filtres actuels."
+            title={t('dvir.history.emptyTitle')}
+            description={t('dvir.history.emptyDesc')}
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -162,22 +170,43 @@ export default function DvirHistoryPage() {
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div>
                       <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{r.assetName}</h3>
-                      <div className="text-[11px] text-slate-500">Chauffeur : <strong className="text-slate-700 dark:text-slate-300">{r.driverName}</strong></div>
+                      <div className="text-[11px] text-slate-500">
+                        {locale === 'ar' ? 'السائق :' : locale === 'en' ? 'Driver:' : 'Chauffeur :'}{' '}
+                        <strong className="text-slate-700 dark:text-slate-300">{r.driverName}</strong>
+                      </div>
                     </div>
-                    <Badge variant={r.isCompliant ? 'ok' : 'danger'}>{r.isCompliant ? 'CONFORME' : 'CRITIQUE'}</Badge>
+                    <Badge variant={r.isCompliant ? 'ok' : 'danger'}>
+                      {r.isCompliant
+                        ? (locale === 'ar' ? 'مطابقة' : locale === 'en' ? 'PASS' : 'CONFORME')
+                        : (locale === 'ar' ? 'عطب خطير' : locale === 'en' ? 'CRITICAL' : 'CRITIQUE')}
+                    </Badge>
                   </div>
                   <div className="text-xs text-slate-500 font-mono mb-3">
-                    Odomètre : {r.odometerKm?.toLocaleString('fr-DZ')} km • {new Date(r.submittedAt).toLocaleDateString('fr-DZ')}
+                    {locale === 'ar' ? 'العداد :' : locale === 'en' ? 'Odometer:' : 'Odomètre :'}{' '}
+                    <span className="df-number-isolated font-bold text-slate-800 dark:text-slate-200">
+                      {formatNumber(r.odometerKm ?? 0, locale)} km
+                    </span>{' '}
+                    • {formatGregorianDate(new Date(r.submittedAt), locale)}
                   </div>
                   {r.hasCriticalFailures && (
                     <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-400 text-xs mb-3">
-                      <div className="flex items-center gap-1 font-bold"><IconAlertTriangle size={13} /><span>Immobilisation Requise</span></div>
-                      {r.generatedWorkOrderId && <div className="mt-1 font-mono text-[11px]">Ordre Atelier : {r.generatedWorkOrderId}</div>}
+                      <div className="flex items-center gap-1 font-bold">
+                        <IconAlertTriangle size={13} />
+                        <span>{locale === 'ar' ? 'توقيف إلزامي للمركبة' : locale === 'en' ? 'Grounded for Safety' : 'Immobilisation Requise'}</span>
+                      </div>
+                      {r.generatedWorkOrderId && (
+                        <div className="mt-1 font-mono text-[11px]">
+                          {locale === 'ar' ? 'أمر صيانة :' : locale === 'en' ? 'Work Order:' : 'Ordre Atelier :'}{' '}
+                          {r.generatedWorkOrderId}
+                        </div>
+                      )}
                     </div>
                   )}
                   {r.signatureDataUrl && (
                     <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-slate-500">Signature certifiée</span>
+                      <span className="text-[10px] font-bold text-slate-500">
+                        {locale === 'ar' ? 'توقيع معتمد' : locale === 'en' ? 'Certified Signature' : 'Signature certifiée'}
+                      </span>
                       <img src={r.signatureDataUrl} alt="Signature" className="h-6 max-w-[100px] object-contain" />
                     </div>
                   )}

@@ -13,12 +13,14 @@ import { PlatformStatusBar } from './PlatformStatusBar';
 import { MobileNavDrawer } from './MobileNavDrawer';
 import { CommandPaletteModal } from './CommandPaletteModal';
 import { IconRefreshCw, IconNavigation, IconSearch } from './TechIcons';
+import { useI18n } from '../../lib/i18n';
 
 interface NavbarProps {
   onResetDemo?: () => void;
 }
 
 export function Navbar({ onResetDemo }: NavbarProps) {
+  const { t, dir, isRtl } = useI18n();
   const [session, setSession] = useState<NavbarSession | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
@@ -247,7 +249,9 @@ export function Navbar({ onResetDemo }: NavbarProps) {
             }}
           >
             <IconSearch size={12} strokeWidth={2} style={{ color: 'var(--df-text-muted)' }} />
-            <span className="hidden xl:inline" style={{ color: 'var(--df-text-muted)' }}>Rechercher...</span>
+            <span className="hidden xl:inline" style={{ color: 'var(--df-text-muted)' }}>
+              {t('navigation.search.placeholder')}
+            </span>
             <kbd
               className="hidden 2xl:inline"
               style={{
@@ -260,7 +264,7 @@ export function Navbar({ onResetDemo }: NavbarProps) {
                 color: 'var(--df-text-muted)',
               }}
             >
-              ⌘K
+              {t('navigation.search.shortcut')}
             </kbd>
           </button>
 
@@ -295,7 +299,7 @@ export function Navbar({ onResetDemo }: NavbarProps) {
               aria-hidden="true"
             />
             <IconNavigation size={12} strokeWidth={2} style={{ color: 'var(--df-status-ok-text)' }} aria-hidden="true" />
-            <span className="hidden 2xl:inline">Cockpit Live</span>
+            <span className="hidden 2xl:inline">{t('navigation.liveCockpitBtn')}</span>
           </Link>
 
           {onResetDemo && (

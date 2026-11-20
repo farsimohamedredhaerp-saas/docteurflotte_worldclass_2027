@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { PlatformHealthSummary, UserRole } from '@docteurflotte/contracts';
 import { PlatformHealthClient } from '../../lib/api-health';
+import { useI18n } from '../../lib/i18n';
 import { IconZap, IconShieldCheck, IconActivity } from './TechIcons';
 
 interface PlatformStatusBarProps {
@@ -11,6 +12,7 @@ interface PlatformStatusBarProps {
 }
 
 export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
+  const { t, isRtl } = useI18n();
   const [health, setHealth] = useState<PlatformHealthSummary | null>(null);
 
   const fetchHealth = useCallback(async () => {
@@ -76,10 +78,11 @@ export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
               aria-hidden="true"
             />
             <span style={{ fontWeight: 500, color: 'var(--df-text-secondary)' }}>
-              Traccar IoT : {isTraccarOnline ? 'Opérationnel' : 'En Attente'}
+              {t('navigation.statusBar.traccarStatus')}{' '}
+              {isTraccarOnline ? t('navigation.statusBar.operational') : t('navigation.statusBar.waiting')}
             </span>
             <span className="df-mono hidden sm:inline" style={{ color: 'var(--df-text-faint)', fontSize: '0.65rem' }}>
-              ({health?.telematics?.port ? `Port ${health.telematics.port}` : 'Port 5055'})
+              ({health?.telematics?.port ? `${t('navigation.statusBar.port')} ${health.telematics.port}` : `${t('navigation.statusBar.port')} 5055`})
             </span>
           </div>
 
@@ -88,7 +91,7 @@ export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
             <IconShieldCheck size={12} style={{ color: isSecurityOk ? '#10b981' : '#ef4444' }} />
             <span className="hidden md:inline" style={{ color: 'var(--df-text-secondary)', fontWeight: 500 }}>
-              Sécurité RLS :
+              {t('navigation.statusBar.securityRls')}
             </span>
             <strong
               className="df-mono"
@@ -98,7 +101,7 @@ export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
                 fontSize: '0.68rem',
               }}
             >
-              {isSecurityOk ? 'Fail-Closed 100%' : 'Vérification...'}
+              {isSecurityOk ? t('navigation.statusBar.failClosed') : t('navigation.statusBar.verifying')}
             </strong>
           </div>
 
@@ -106,7 +109,7 @@ export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
 
           <div className="hidden md:flex" style={{ alignItems: 'center', gap: '0.3rem' }}>
             <IconActivity size={12} style={{ color: 'var(--df-accent-blue)' }} />
-            <span style={{ color: 'var(--df-text-muted)' }}>Mode :</span>
+            <span style={{ color: 'var(--df-text-muted)' }}>{t('navigation.statusBar.mode')}</span>
             <strong className="df-mono" style={{ color: 'var(--df-accent-blue)', fontSize: '0.68rem', fontWeight: 600 }}>
               {health?.telematics?.mode || 'OEM-First (0/1/2)'}
             </strong>
@@ -136,7 +139,7 @@ export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
               aria-label="Accéder à la console d'observabilité IA Ollama"
             >
               <IconZap size={11} />
-              <span>{isAiOnline ? 'IA Ollama : Connecté' : 'Mode Déterministe'}</span>
+              <span>{isAiOnline ? t('navigation.statusBar.aiConnected') : t('navigation.statusBar.deterministicMode')}</span>
             </Link>
           ) : (
             <span
@@ -150,7 +153,7 @@ export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
               }}
             >
               <IconZap size={11} style={{ color: 'var(--df-accent-blue)' }} />
-              <span>{isAiOnline ? 'IA Ollama : Connecté' : 'Physique Déterministe (0 DA)'}</span>
+              <span>{isAiOnline ? t('navigation.statusBar.aiConnected') : t('navigation.statusBar.deterministicPhysical')}</span>
             </span>
           )}
 
@@ -175,9 +178,9 @@ export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
               letterSpacing: '0.02em',
               whiteSpace: 'nowrap',
             }}
-            title="Conformité et hébergement souverain sur le territoire national algérien (Loi 18-07 ANPDP)"
+            title={t('navigation.statusBar.sovereignTitle')}
           >
-            <span className="hidden sm:inline">Souverain Algérie • </span>Loi 18-07 ANPDP
+            <span className="hidden sm:inline">{t('navigation.statusBar.sovereignLabel')}</span>{t('navigation.statusBar.law1807')}
           </span>
         </div>
       </div>

@@ -6,6 +6,7 @@ import { ThemeProvider } from '../context/ThemeContext';
 import { DemoModeProvider } from '../context/DemoModeContext';
 import { SystemConfigProvider } from '../context/SystemConfigContext';
 import { DemoModeBanner } from '../components/navigation/DemoModeBanner';
+import { I18nProvider } from '@/lib/i18n';
 import { VALID_LOCALES, DEFAULT_LOCALE, type Locale } from '../locales/constants';
 
 export const metadata: Metadata = {
@@ -99,14 +100,16 @@ export default async function RootLayout({
         />
       </head>
       <body className="font-sans antialiased bg-[var(--df-bg-base)] text-[var(--df-text-main)] min-h-screen transition-colors duration-150" suppressHydrationWarning>
-        <ThemeProvider>
-          <DemoModeProvider>
-            <SystemConfigProvider>
-              <DemoModeBanner />
-              {children}
-            </SystemConfigProvider>
-          </DemoModeProvider>
-        </ThemeProvider>
+        <I18nProvider initialLocale={initialLocale}>
+          <ThemeProvider>
+            <DemoModeProvider>
+              <SystemConfigProvider>
+                <DemoModeBanner />
+                {children}
+              </SystemConfigProvider>
+            </DemoModeProvider>
+          </ThemeProvider>
+        </I18nProvider>
       </body>
     </html>
   );

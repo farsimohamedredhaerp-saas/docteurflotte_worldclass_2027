@@ -1,56 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { VALID_LOCALES, DEFAULT_LOCALE, type Locale } from '../../locales/constants';
-import { AuthClient } from '../../lib/api-auth';
+import React from 'react';
+import { useI18n, type Locale } from '../../lib/i18n';
 
 export function LanguageToggle() {
-  const [currentLocale, setCurrentLocale] = useState<Locale>(DEFAULT_LOCALE);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('df_locale') as Locale;
-      if (saved && VALID_LOCALES.includes(saved)) {
-        setCurrentLocale(saved);
-        applyLocale(saved, false);
-      }
-    } catch {
-      // LocalStorage non accessible (SSR / sandbox)
-    }
-  }, []);
-
-  const applyLocale = (loc: Locale, shouldDispatch = true) => {
-    const isRtl = loc === 'ar';
-    const root = document.documentElement;
-
-    root.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
-    root.setAttribute('lang', loc);
-
-    if (isRtl) {
-      root.classList.add('font-arabic');
-      root.classList.remove('font-sans');
-    } else {
-      root.classList.add('font-sans');
-      root.classList.remove('font-arabic');
-    }
-
-    try {
-      localStorage.setItem('df_locale', loc);
-      // Persistance par Cookie pour SSR Next.js 15 (zéro flash, zéro hydration mismatch)
-      document.cookie = `df_locale=${loc}; path=/; max-age=31536000; SameSite=Lax`;
-      if (shouldDispatch) {
-        window.dispatchEvent(new CustomEvent('df:locale-changed', { detail: { locale: loc } }));
-        AuthClient.updatePreferredLocale(loc);
-      }
-    } catch {
-      // Ignore
-    }
-  };
+  const { locale: currentLocale, setLocale } = useI18n();
 
   const handleSelect = (loc: Locale) => {
     if (loc === currentLocale) return;
-    setCurrentLocale(loc);
-    applyLocale(loc, true);
+    setLocale(loc);
   };
 
   return (

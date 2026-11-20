@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AuthUser, AuthResponse } from '@docteurflotte/contracts';
 import { AuthClient } from '../../lib/api-auth';
+import { useI18n } from '../../lib/i18n';
 import {
   IconShieldCheck,
   IconZap,
@@ -20,6 +21,7 @@ interface UserMenuDropdownProps {
 }
 
 export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownProps) {
+  const { t, isRtl } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -73,7 +75,7 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
             e.currentTarget.style.background = 'var(--df-bg-surface-2)';
           }}
         >
-          Connexion
+          {t('navigation.userMenu.login')}
         </Link>
         <Link
           href="/register"
@@ -100,7 +102,7 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
             e.currentTarget.style.boxShadow = '0 2px 6px rgba(37, 99, 235, 0.3)';
           }}
         >
-          S'inscrire
+          {t('navigation.userMenu.register')}
         </Link>
       </div>
     );
@@ -180,7 +182,8 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
           style={{
             position: 'absolute',
             top: 'calc(100% + 0.5rem)',
-            right: 0,
+            right: isRtl ? 'auto' : 0,
+            left: isRtl ? 0 : 'auto',
             zIndex: 1200,
             width: '260px',
             background: 'var(--df-bg-glass-elevated)',
@@ -191,6 +194,7 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
             boxShadow: 'var(--df-shadow-lg)',
             padding: '1rem',
             animation: 'fadeIn 180ms ease-out',
+            textAlign: isRtl ? 'right' : 'left',
           }}
         >
           {/* Header utilisateur */}
@@ -224,7 +228,7 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
                   fontWeight: 600,
                 }}
               >
-                Organisation : {tenant.name}
+                {t('navigation.userMenu.organization')} {tenant.name}
               </div>
             )}
           </div>
@@ -251,7 +255,7 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
                 }}
               >
                 <IconShieldCheck size={14} className="text-amber-400" />
-                <span>Console SuperAdmin SaaS</span>
+                <span>{t('navigation.userMenu.superadmin')}</span>
               </Link>
             )}
             <Link
@@ -275,7 +279,7 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
               onMouseLeave={(e) => (e.currentTarget.style.background = 'rgba(99, 102, 241, 0.08)')}
             >
               <IconZap size={14} />
-              <span>Surveillance IA Ollama (Qwen)</span>
+              <span>{t('navigation.userMenu.aiObservability')}</span>
             </Link>
             <Link
               href="/settings"
@@ -297,7 +301,7 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
               onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
             >
               <IconSlidersHorizontal size={14} />
-              <span>Paramètres & Barèmes</span>
+              <span>{t('navigation.userMenu.settings')}</span>
             </Link>
             <Link
               href="/setup"
@@ -319,7 +323,7 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
               onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
             >
               <IconNavigation size={14} />
-              <span>Assistant d&apos;Onboarding</span>
+              <span>{t('navigation.userMenu.onboarding')}</span>
             </Link>
           </div>
 
@@ -354,7 +358,7 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
               }}
             >
               <IconX size={14} />
-              <span>Se déconnecter</span>
+              <span>{t('navigation.userMenu.logout')}</span>
             </button>
           </div>
         </div>

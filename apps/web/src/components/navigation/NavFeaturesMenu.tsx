@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
+import { useI18n } from '../../lib/i18n';
 
 import {
   IconTruck,
@@ -20,6 +21,7 @@ interface SubFeature {
   href: string;
   badge?: string;
   isExternal?: boolean;
+  itemKey?: string;
 }
 
 interface FeatureCategory {
@@ -340,7 +342,55 @@ const FEATURE_CATEGORIES: FeatureCategory[] = [
   },
 ];
 
+const SUBFEATURE_KEYS: Record<string, string> = {
+  'Inventaire des Actifs': 'navigation.items.assetsInventory',
+  'Chantiers & Engins BTP': 'navigation.items.chantiers',
+  'Agriculture Saharienne & Forages': 'navigation.items.agriculture',
+  'Mines, Carrières & Pneus OTR': 'navigation.items.mining',
+  'Transport TMD & Hydrocarbures': 'navigation.items.tmd',
+  'Compteurs & Métrologie': 'navigation.items.meters',
+  'Jumeau Numérique & RUL': 'navigation.items.digitalTwin',
+  'Conducteurs & Affectations': 'navigation.items.drivers',
+  'Dispatch & Ordres de Mission (OM)': 'navigation.items.dispatch',
+  'Logistique & POD (LVE)': 'navigation.items.logistics',
+  'Référentiel & Scraper OEM RMI': 'navigation.items.oemScraper',
+  'Maintenance 5.0 Cognitive & RUL': 'navigation.items.maintenanceCognitive',
+  'Cockpit Maintenance 5.0 & Plans OEM': 'navigation.items.maintenanceCockpit',
+  'Pièces & Magasins Atelier': 'navigation.items.parts',
+  'Ask DocteurFlotte (Copilote IA)': 'navigation.items.copilot',
+  'DVIR Inspection Numérique Mobile': 'navigation.items.dvir',
+  'Ordres de Travail (OT)': 'navigation.items.workOrders',
+  'Conformité Réglementaire': 'navigation.items.compliance',
+  'Tableau Décisionnel': 'navigation.items.decisions',
+  'Live Cockpit & Télémétrie GIS': 'navigation.items.liveCockpit',
+  'Tactical HUD (Scanner Châssis)': 'navigation.items.tacticalHud',
+  'Console Fleet Live & GPS': 'navigation.items.fleetLive',
+  'Scanner Naftal & Anti-Fraude': 'navigation.items.fuelScanner',
+  'Éco-Conduite & Gaspillage Naftal': 'navigation.items.ecoDriving',
+  'Chaîne du Froid & Groupes Frigo': 'navigation.items.coldChain',
+  'Matériels IoT & Protocoles': 'navigation.items.hardware',
+  'Conformité Fiscale & G50': 'navigation.items.fiscal',
+  'Location & Rental Flotte': 'navigation.items.rental',
+  'TCO & Coût au km / h': 'navigation.items.tco',
+  'Sinistres, Amendes & Assurances': 'navigation.items.claims',
+  'Écarts Budgétaires': 'navigation.items.budgetVariances',
+  'Coût du Risque d\'Inaction': 'navigation.items.inactionRisk',
+  'Configuration Tenant': 'navigation.items.tenantConfig',
+  'Données & Purge Démo': 'navigation.items.demoPurge',
+  'Abonnement & Facturation DGI': 'navigation.items.dgiSubscription',
+  'Assistant d\'Onboarding': 'navigation.items.onboardingWizard',
+  'Console SuperAdmin': 'navigation.items.superadminConsole',
+  'Surveillance IA Souveraine (Ollama / Qwen)': 'navigation.items.aiObservability',
+  'Organisations & Tenants': 'navigation.items.tenants',
+  'Moteur Décisionnel (6 Physiques)': 'navigation.items.decisionEngineAdmin',
+  'Barèmes Fiscaux & Naftal': 'navigation.items.fiscalRatesAdmin',
+  'Passerelles Télématiques': 'navigation.items.telematicsGateways',
+  'Piste d’Audit Immuable': 'navigation.items.auditTrail',
+  'Guide d’Architecture & Fonctionnement': 'navigation.items.architectureGuide',
+};
+
 export function NavFeaturesMenu() {
+  const { t, isRtl } = useI18n();
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -372,6 +422,9 @@ export function NavFeaturesMenu() {
       >
         {FEATURE_CATEGORIES.map((cat) => {
           const isOpen = activeMenu === cat.id;
+          const catKey = cat.id === 'control-plane' ? 'controlPlane' : cat.id;
+          const catLabel = t(`navigation.categories.${catKey}.label`);
+          const catShortLabel = t(`navigation.categories.${catKey}.shortLabel`);
 
           return (
             <button
@@ -379,7 +432,7 @@ export function NavFeaturesMenu() {
               onClick={() => setActiveMenu(isOpen ? null : cat.id)}
               type="button"
               aria-expanded={isOpen}
-              title={cat.label}
+              title={catLabel}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -410,8 +463,8 @@ export function NavFeaturesMenu() {
               }}
             >
               <span style={{ display: 'flex', color: 'var(--df-accent-blue)' }}>{cat.iconNode}</span>
-              <span className="hidden 2xl:inline">{cat.label}</span>
-              <span className="hidden lg:inline 2xl:hidden">{cat.shortLabel || cat.label}</span>
+              <span className="hidden 2xl:inline">{catLabel}</span>
+              <span className="hidden lg:inline 2xl:hidden">{catShortLabel || catLabel}</span>
               <span
                 style={{
                   display: 'flex',
@@ -450,9 +503,11 @@ export function NavFeaturesMenu() {
           {(() => {
             const cat = FEATURE_CATEGORIES.find((c) => c.id === activeMenu);
             if (!cat) return null;
+            const catKey = cat.id === 'control-plane' ? 'controlPlane' : cat.id;
+            const catLabel = t(`navigation.categories.${catKey}.label`);
 
             return (
-              <div>
+              <div dir={isRtl ? 'rtl' : 'ltr'}>
                 <div
                   style={{
                     display: 'flex',
@@ -466,7 +521,7 @@ export function NavFeaturesMenu() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <span style={{ display: 'flex', color: 'var(--df-accent-blue)' }}>{cat.iconNode}</span>
                     <span style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--df-text-main)' }}>
-                      {cat.label}
+                      {catLabel}
                     </span>
                   </div>
                   <button
@@ -490,57 +545,64 @@ export function NavFeaturesMenu() {
                     gap: '0.5rem',
                     maxHeight: 'min(500px, calc(100vh - 120px))',
                     overflowY: 'auto',
-                    paddingRight: '0.2rem',
+                    paddingRight: isRtl ? 0 : '0.2rem',
+                    paddingLeft: isRtl ? '0.2rem' : 0,
                   }}
                 >
-                  {cat.subfeatures.map((item, idx) => (
-                    <Link
-                      key={idx}
-                      href={item.href}
-                      onClick={() => setActiveMenu(null)}
-                      style={{
-                        display: 'block',
-                        padding: '0.65rem 0.85rem',
-                        borderRadius: 'var(--df-radius-md)',
-                        background: 'var(--df-bg-surface-2)',
-                        border: '1px solid transparent',
-                        textDecoration: 'none',
-                        transition: 'all var(--df-transition-fast)',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--df-border-focus)';
-                        e.currentTarget.style.transform = 'translateX(3px)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = 'transparent';
-                        e.currentTarget.style.transform = 'none';
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
-                        <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--df-text-main)' }}>
-                          {item.title}
-                        </span>
-                        {item.badge && (
-                          <span
-                            style={{
-                              fontSize: '0.65rem',
-                              fontWeight: 700,
-                              padding: '0.15rem 0.45rem',
-                              borderRadius: 'var(--df-radius-full)',
-                              background: 'var(--df-accent-blue-subtle)',
-                              color: 'var(--df-accent-blue)',
-                              border: '1px solid var(--df-border-subtle)',
-                            }}
-                          >
-                            {item.badge}
+                  {cat.subfeatures.map((item, idx) => {
+                    const itemTitleKey = SUBFEATURE_KEYS[item.title];
+                    const itemTitle = itemTitleKey ? t(itemTitleKey) : item.title;
+
+                    return (
+                      <Link
+                        key={idx}
+                        href={item.href}
+                        onClick={() => setActiveMenu(null)}
+                        style={{
+                          display: 'block',
+                          padding: '0.65rem 0.85rem',
+                          borderRadius: 'var(--df-radius-md)',
+                          background: 'var(--df-bg-surface-2)',
+                          border: '1px solid transparent',
+                          textDecoration: 'none',
+                          transition: 'all var(--df-transition-fast)',
+                          textAlign: isRtl ? 'right' : 'left',
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.borderColor = 'var(--df-border-focus)';
+                          e.currentTarget.style.transform = isRtl ? 'translateX(-3px)' : 'translateX(3px)';
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.borderColor = 'transparent';
+                          e.currentTarget.style.transform = 'none';
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
+                          <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--df-text-main)' }}>
+                            {itemTitle}
                           </span>
-                        )}
-                      </div>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--df-text-muted)', margin: 0, lineHeight: 1.4 }}>
-                        {item.desc}
-                      </p>
-                    </Link>
-                  ))}
+                          {item.badge && (
+                            <span
+                              style={{
+                                fontSize: '0.65rem',
+                                fontWeight: 700,
+                                padding: '0.15rem 0.45rem',
+                                borderRadius: 'var(--df-radius-full)',
+                                background: 'var(--df-accent-blue-subtle)',
+                                color: 'var(--df-accent-blue)',
+                                border: '1px solid var(--df-border-subtle)',
+                              }}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </div>
+                        <p style={{ fontSize: '0.75rem', color: 'var(--df-text-muted)', margin: 0, lineHeight: 1.4 }}>
+                          {item.desc}
+                        </p>
+                      </Link>
+                    );
+                  })}
                 </div>
               </div>
             );
