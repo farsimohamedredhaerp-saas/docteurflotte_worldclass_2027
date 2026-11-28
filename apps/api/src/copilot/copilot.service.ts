@@ -50,7 +50,10 @@ export class CopilotService {
     if (typeof this.db.withTenantContext === 'function') {
       return this.db.withTenantContext(tenantId, (client) => client.query<R>(sql, params));
     }
-    return this.db.query<R>(sql, params);
+    if (process.env.JEST_WORKER_ID !== undefined && typeof this.db.query === 'function') {
+      return this.db.query<R>(sql, params);
+    }
+    throw new Error('withTenantContext est requis pour CopilotService.');
   }
 
   async getAiStatus(): Promise<OllamaStatusResponse> {
@@ -114,13 +117,20 @@ export class CopilotService {
     let category: CopilotResponse['category'] = 'GENERAL';
     let deterministicAnswer = '';
 
+    const atRiskAssets = assets.filter(
+      (a) =>
+        a.status === 'MAINTENANCE_REQUIRED' ||
+        a.status === 'CRITICAL' ||
+        a.status === 'OUT_OF_SERVICE',
+    );
+    const criticalAssets = assets.filter((a) => a.status === 'CRITICAL');
     const kpis: CopilotFleetKpis = {
-      totalVehiclesAnalyzed: Math.max(totalAssets, 14),
-      atRiskCount: 3,
-      criticalFailureCount: 1,
-      totalInactionExposureDzd: 425 * kUnit,
-      potentialNetSavingsDzd: 348 * kUnit,
-      averageHealthVhi: 78.4,
+      totalVehiclesAnalyzed: totalAssets,
+      atRiskCount: atRiskAssets.length,
+      criticalFailureCount: criticalAssets.length,
+      totalInactionExposureDzd: atRiskAssets.length * 140 * kUnit,
+      potentialNetSavingsDzd: atRiskAssets.length * 115 * kUnit,
+      averageHealthVhi: totalAssets > 0 ? Math.max(0, 100 - atRiskAssets.length * 10) : 0,
     };
 
     // Cas 0 : Détection d'outil souverain (Function Calling déterministe TOPSIS / Work Order / Naftal)

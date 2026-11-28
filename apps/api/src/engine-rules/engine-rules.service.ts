@@ -1,5 +1,5 @@
 import { Injectable, Logger, BadRequestException, ForbiddenException } from '@nestjs/common';
-import { DatabaseService } from '../database/database.service';
+import { DatabaseService, runInSystemContext, runInTenantContext } from '../database/database.service';
 import {
   EngineRuleCategory,
   EngineRuleCode,
@@ -69,11 +69,21 @@ export class EngineRulesConfigService {
       LIMIT 1
     `;
 
-    const res = await this.db.query<{ param_value: T; is_locked_by_law: boolean }>(sql, [
-      tenantId || null,
-      ruleCode,
-      paramKey,
-    ]);
+    const res = tenantId
+      ? await runInTenantContext(this.db, tenantId, (client) =>
+          client.query<{ param_value: T; is_locked_by_law: boolean }>(sql, [
+            tenantId,
+            ruleCode,
+            paramKey,
+          ]),
+        )
+      : await runInSystemContext(this.db, (client) =>
+          client.query<{ param_value: T; is_locked_by_law: boolean }>(sql, [
+            null,
+            ruleCode,
+            paramKey,
+          ]),
+        );
 
     if (res.rows.length > 0) {
       const val = res.rows[0].param_value;
@@ -398,7 +408,13 @@ export class EngineRulesConfigService {
 
     sql += ` ORDER BY rule_category, rule_code, param_key`;
 
-    const res = await this.db.query<EngineRuleConfigEntry>(sql, params);
+    const res = tenantId
+      ? await runInTenantContext(this.db, tenantId, (client) =>
+          client.query<EngineRuleConfigEntry>(sql, params),
+        )
+      : await runInSystemContext(this.db, (client) =>
+          client.query<EngineRuleConfigEntry>(sql, params),
+        );
     return res.rows;
   }
 
@@ -410,51 +426,53 @@ export class EngineRulesConfigService {
     paramValue: unknown,
     description?: string,
   ): Promise<EngineRuleConfigEntry> {
-    // Vérifier si le paramètre national est verrouillé par la loi
-    const checkSql = `
-      SELECT is_locked_by_law 
-      FROM engine_rules_config 
-      WHERE tenant_id IS NULL AND rule_code = $1 AND param_key = $2
-    `;
-    const checkRes = await this.db.query<{ is_locked_by_law: boolean }>(checkSql, [ruleCode, paramKey]);
-    if (checkRes.rows.length > 0 && checkRes.rows[0].is_locked_by_law) {
-      throw new ForbiddenException(
-        `Ce paramètre est verrouillé par la loi d'ordre public fiscal (Art. DGI) et ne peut être altéré au niveau de l'organisation.`,
-      );
-    }
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      // Vérifier si le paramètre national est verrouillé par la loi
+      const checkSql = `
+        SELECT is_locked_by_law 
+        FROM engine_rules_config 
+        WHERE tenant_id IS NULL AND rule_code = $1 AND param_key = $2
+      `;
+      const checkRes = await client.query<{ is_locked_by_law: boolean }>(checkSql, [ruleCode, paramKey]);
+      if (checkRes.rows.length > 0 && checkRes.rows[0].is_locked_by_law) {
+        throw new ForbiddenException(
+          `Ce paramètre est verrouillé par la loi d'ordre public fiscal (Art. DGI) et ne peut être altéré au niveau de l'organisation.`,
+        );
+      }
 
-    const upsertSql = `
-      INSERT INTO engine_rules_config (tenant_id, rule_category, rule_code, param_key, param_value, is_locked_by_law, description, updated_at)
-      VALUES ($1, $2, $3, $4, $5, FALSE, $6, NOW())
-      ON CONFLICT (COALESCE(tenant_id, '00000000-0000-0000-0000-000000000000'::UUID), rule_code, param_key)
-      DO UPDATE SET 
-        param_value = EXCLUDED.param_value,
-        description = COALESCE(EXCLUDED.description, engine_rules_config.description),
-        updated_at = NOW()
-      RETURNING 
-        id,
-        tenant_id AS "tenantId",
-        rule_category AS "ruleCategory",
-        rule_code AS "ruleCode",
-        param_key AS "paramKey",
-        param_value AS "paramValue",
-        is_locked_by_law AS "isLockedByLaw",
-        description,
-        updated_at AS "updatedAt"
-    `;
+      const upsertSql = `
+        INSERT INTO engine_rules_config (tenant_id, rule_category, rule_code, param_key, param_value, is_locked_by_law, description, updated_at)
+        VALUES ($1, $2, $3, $4, $5, FALSE, $6, NOW())
+        ON CONFLICT (COALESCE(tenant_id, '00000000-0000-0000-0000-000000000000'::UUID), rule_code, param_key)
+        DO UPDATE SET 
+          param_value = EXCLUDED.param_value,
+          description = COALESCE(EXCLUDED.description, engine_rules_config.description),
+          updated_at = NOW()
+        RETURNING 
+          id,
+          tenant_id AS "tenantId",
+          rule_category AS "ruleCategory",
+          rule_code AS "ruleCode",
+          param_key AS "paramKey",
+          param_value AS "paramValue",
+          is_locked_by_law AS "isLockedByLaw",
+          description,
+          updated_at AS "updatedAt"
+      `;
 
-    const res = await this.db.query<EngineRuleConfigEntry>(upsertSql, [
-      tenantId,
-      ruleCategory,
-      ruleCode,
-      paramKey,
-      JSON.stringify(paramValue),
-      description || null,
-    ]);
+      const res = await client.query<EngineRuleConfigEntry>(upsertSql, [
+        tenantId,
+        ruleCategory,
+        ruleCode,
+        paramKey,
+        JSON.stringify(paramValue),
+        description || null,
+      ]);
 
-    // Invalidation du cache local
-    this.cache.delete(this.getCacheKey(ruleCode, paramKey, tenantId));
-    return res.rows[0];
+      // Invalidation du cache local
+      this.cache.delete(this.getCacheKey(ruleCode, paramKey, tenantId));
+      return res.rows[0];
+    });
   }
 
   async setSuperAdminParam(
@@ -486,14 +504,16 @@ export class EngineRulesConfigService {
         updated_at AS "updatedAt"
     `;
 
-    const res = await this.db.query<EngineRuleConfigEntry>(upsertSql, [
-      ruleCategory,
-      ruleCode,
-      paramKey,
-      JSON.stringify(paramValue),
-      isLockedByLaw,
-      description || null,
-    ]);
+    const res = await runInSystemContext(this.db, (client) =>
+      client.query<EngineRuleConfigEntry>(upsertSql, [
+        ruleCategory,
+        ruleCode,
+        paramKey,
+        JSON.stringify(paramValue),
+        isLockedByLaw,
+        description || null,
+      ]),
+    );
 
     // Invalidation du cache local global
     this.cache.delete(this.getCacheKey(ruleCode, paramKey, undefined));
@@ -505,7 +525,9 @@ export class EngineRulesConfigService {
       DELETE FROM engine_rules_config 
       WHERE tenant_id = $1 AND rule_code = $2 AND param_key = $3
     `;
-    await this.db.query(deleteSql, [tenantId, ruleCode, paramKey]);
+    await runInTenantContext(this.db, tenantId, (client) =>
+      client.query(deleteSql, [tenantId, ruleCode, paramKey]),
+    );
     this.cache.delete(this.getCacheKey(ruleCode, paramKey, tenantId));
     return true;
   }

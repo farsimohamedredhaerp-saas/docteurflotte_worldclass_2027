@@ -1,6 +1,6 @@
 // Fichier : apps/api/src/sovereign-rag/sovereign-rag.service.ts
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { DatabaseService } from '../database/database.service';
+import { DatabaseService, runInSystemContext, runInTenantContext } from '../database/database.service';
 import { OllamaSovereignService } from '../copilot/ollama-sovereign.service';
 import { WebKnowledgeSearchService } from './services/web-knowledge-search.service';
 import {
@@ -27,11 +27,6 @@ export class SovereignRagService {
    * Ingestion structurée d'un document ou d'une fiche technique OEM / ENACTA.
    */
   async ingestItem(item: IngestKnowledgeItemDto): Promise<string> {
-    const pool = this.databaseService.getPool();
-    if (!pool) {
-      throw new Error('Base de données PostgreSQL non initialisée.');
-    }
-
     const query = `
       INSERT INTO sovereign_knowledge_vault (
         tenant_id, category, manufacturer, model_series, subsystem,
@@ -39,8 +34,7 @@ export class SovereignRagService {
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
       RETURNING id;
     `;
-
-    const res = await pool.query(query, [
+    const params = [
       item.tenant_id || null,
       item.category,
       item.manufacturer,
@@ -49,7 +43,13 @@ export class SovereignRagService {
       item.section_title,
       item.content,
       JSON.stringify(item.structured_specs || {}),
-    ]);
+    ];
+
+    const res = item.tenant_id
+      ? await runInTenantContext(this.databaseService, item.tenant_id, (client) =>
+          client.query(query, params),
+        )
+      : await runInSystemContext(this.databaseService, (client) => client.query(query, params));
 
     return res.rows[0].id;
   }
@@ -59,11 +59,6 @@ export class SovereignRagService {
    * et de la réglementation ENACTA Algérie.
    */
   async seedKnowledgeVault(): Promise<{ inserted: number; total: number }> {
-    const pool = this.databaseService.getPool();
-    if (!pool) {
-      throw new Error('Base de données PostgreSQL non disponible.');
-    }
-
     let inserted = 0;
 
     // 1. Manuels précis et réglementation ENACTA + 54 véhicules du master catalog
@@ -72,24 +67,42 @@ export class SovereignRagService {
       ...loadMasterCatalogSeeds(),
     ];
 
-    for (const seed of allSeeds) {
-      const checkQuery = `
-        SELECT id FROM sovereign_knowledge_vault 
-        WHERE manufacturer = $1 AND section_title = $2 AND tenant_id IS NULL;
-      `;
-      const existing = await pool.query(checkQuery, [seed.manufacturer, seed.section_title]);
+    return runInSystemContext(this.databaseService, async (client) => {
+      for (const seed of allSeeds) {
+        const checkQuery = `
+          SELECT id FROM sovereign_knowledge_vault 
+          WHERE manufacturer = $1 AND section_title = $2 AND tenant_id IS NULL;
+        `;
+        const existing = await client.query(checkQuery, [seed.manufacturer, seed.section_title]);
 
-      if (existing.rows.length === 0) {
-        await this.ingestItem(seed);
-        inserted++;
+        if (existing.rows.length === 0) {
+          await client.query(
+            `INSERT INTO sovereign_knowledge_vault (
+               tenant_id, category, manufacturer, model_series, subsystem,
+               section_title, content, structured_specs, updated_at
+             ) VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, NOW())`,
+            [
+              seed.category,
+              seed.manufacturer,
+              seed.model_series,
+              seed.subsystem,
+              seed.section_title,
+              seed.content,
+              JSON.stringify(seed.structured_specs || {}),
+            ],
+          );
+          inserted++;
+        }
       }
-    }
 
-    const countRes = await pool.query('SELECT count(*)::int as count FROM sovereign_knowledge_vault WHERE tenant_id IS NULL;');
-    return {
-      inserted,
-      total: countRes.rows[0]?.count || 0,
-    };
+      const countRes = await client.query(
+        'SELECT count(*)::int as count FROM sovereign_knowledge_vault WHERE tenant_id IS NULL;',
+      );
+      return {
+        inserted,
+        total: countRes.rows[0]?.count || 0,
+      };
+    });
   }
 
   /**
@@ -97,12 +110,7 @@ export class SovereignRagService {
    * Avec repli Web technique & auto-ingestion souveraine en cas de cache miss.
    */
   async searchHybrid(dto: QueryKnowledgeDto, tenantId?: string): Promise<KnowledgeQueryResponse> {
-    const pool = this.databaseService.getPool();
     const startTime = Date.now();
-
-    if (!pool) {
-      throw new Error('Base de données PostgreSQL indisponible pour la recherche RAG.');
-    }
 
     const cleanedQuery = dto.query.trim();
     const limit = dto.limit || 5;
@@ -179,7 +187,7 @@ export class SovereignRagService {
       LIMIT $7;
     `;
 
-    const res = await pool.query(sqlQuery, [
+    const sqlParams = [
       tokenQuery || 'moteur',
       cleanedQuery,
       tenantId || null,
@@ -187,7 +195,14 @@ export class SovereignRagService {
       dto.subsystem ? `%${dto.subsystem}%` : null,
       dto.category || null,
       limit,
-    ]);
+    ];
+    const res = tenantId
+      ? await runInTenantContext(this.databaseService, tenantId, (client) =>
+          client.query(sqlQuery, sqlParams),
+        )
+      : await runInSystemContext(this.databaseService, (client) =>
+          client.query(sqlQuery, sqlParams),
+        );
 
     let results: KnowledgeSearchResult[] = res.rows.map((r) => ({
       id: r.id,
@@ -296,11 +311,6 @@ Réponds de manière concise, précise et directement applicable.`;
     subsystem: string,
     modelSeries?: string,
   ): Promise<Array<{ section_title: string; structured_specs: Record<string, unknown> }>> {
-    const pool = this.databaseService.getPool();
-    if (!pool) {
-      throw new Error('Base de données PostgreSQL indisponible.');
-    }
-
     const query = `
       SELECT section_title, structured_specs
       FROM sovereign_knowledge_vault
@@ -311,11 +321,13 @@ Réponds de manière concise, précise et directement applicable.`;
       ORDER BY created_at ASC;
     `;
 
-    const res = await pool.query(query, [
-      `%${manufacturer}%`,
-      `%${subsystem}%`,
-      modelSeries ? `%${modelSeries}%` : null,
-    ]);
+    const res = await runInSystemContext(this.databaseService, (client) =>
+      client.query(query, [
+        `%${manufacturer}%`,
+        `%${subsystem}%`,
+        modelSeries ? `%${modelSeries}%` : null,
+      ]),
+    );
 
     return res.rows.map((r) => ({
       section_title: r.section_title,
@@ -327,11 +339,6 @@ Réponds de manière concise, précise et directement applicable.`;
    * Statistiques globales du coffre-fort de connaissances souveraines.
    */
   async getVaultStats(): Promise<Record<string, unknown>> {
-    const pool = this.databaseService.getPool();
-    if (!pool) {
-      throw new Error('Base de données PostgreSQL indisponible.');
-    }
-
     const catQuery = `
       SELECT category, count(*)::int as count 
       FROM sovereign_knowledge_vault 
@@ -343,7 +350,9 @@ Réponds de manière concise, précise et directement applicable.`;
       GROUP BY manufacturer;
     `;
 
-    const [catRes, mfgRes] = await Promise.all([pool.query(catQuery), pool.query(mfgQuery)]);
+    const [catRes, mfgRes] = await runInSystemContext(this.databaseService, (client) =>
+      Promise.all([client.query(catQuery), client.query(mfgQuery)]),
+    );
 
     return {
       by_category: catRes.rows.reduce((acc, row) => ({ ...acc, [row.category]: row.count }), {}),

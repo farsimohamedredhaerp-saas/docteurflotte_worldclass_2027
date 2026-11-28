@@ -1,5 +1,8 @@
-import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ColdChainService } from '../services/cold-chain.service';
+import { AuthenticatedRequest, JwtAuthGuard } from '../../auth/auth.guard';
+import { Roles } from '../../auth/roles.decorator';
+import { RolesGuard } from '../../auth/roles.guard';
 import {
   ReeferLiveStatus,
   ReeferTelemetryPayload,
@@ -7,61 +10,61 @@ import {
   CreateReeferUnitDto,
   ReeferHaccpCertificate,
   GenerateHaccpCertificateDto,
+  UserRole,
 } from '@docteurflotte/contracts';
 
 @Controller('api/v1/cold-chain')
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class ColdChainController {
   constructor(private readonly coldChainService: ColdChainService) {}
 
+  private requireTenantId(req: AuthenticatedRequest): string {
+    const tenantId = req?.tenantId || req?.user?.tenantId;
+    if (!tenantId) {
+      throw new UnauthorizedException('Contexte tenant authentifié requis.');
+    }
+    return tenantId;
+  }
+
   @Get('live')
-  async getLiveStatus(@Req() req: any, @Query('tenantId') queryTenantId?: string): Promise<ReeferLiveStatus[]> {
-    const tenantId = req.user?.tenantId || queryTenantId;
-    return this.coldChainService.getLiveReeferFleet(tenantId);
+  async getLiveStatus(@Req() req: AuthenticatedRequest): Promise<ReeferLiveStatus[]> {
+    return this.coldChainService.getLiveReeferFleet(this.requireTenantId(req));
   }
 
   @Get('units')
-  async listUnits(@Req() req: any, @Query('tenantId') queryTenantId?: string): Promise<ReeferUnit[]> {
-    const tenantId = req.user?.tenantId || queryTenantId;
-    if (!tenantId) {
-      return [];
-    }
-    return this.coldChainService.listReeferUnits(tenantId);
+  async listUnits(@Req() req: AuthenticatedRequest): Promise<ReeferUnit[]> {
+    return this.coldChainService.listReeferUnits(this.requireTenantId(req));
   }
 
   @Post('units')
-  async createUnit(@Body() dto: CreateReeferUnitDto, @Req() req: any): Promise<ReeferUnit> {
-    const tenantId = req.user?.tenantId || 'demo-tenant-id';
-    return this.coldChainService.createReeferUnit(tenantId, dto);
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR)
+  async createUnit(@Body() dto: CreateReeferUnitDto, @Req() req: AuthenticatedRequest): Promise<ReeferUnit> {
+    return this.coldChainService.createReeferUnit(this.requireTenantId(req), dto);
   }
 
   @Post('telemetry')
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR, UserRole.TECHNICIAN, UserRole.OPERATOR)
   async ingestTelemetry(
     @Body() payload: ReeferTelemetryPayload,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ): Promise<ReeferLiveStatus> {
-    const tenantId = req.user?.tenantId || 'demo-tenant-id';
-    return this.coldChainService.ingestReeferTelemetry(tenantId, payload);
+    return this.coldChainService.ingestReeferTelemetry(this.requireTenantId(req), payload);
   }
 
   @Post('certificates/generate')
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR)
   async generateCertificate(
     @Body() dto: GenerateHaccpCertificateDto,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ): Promise<ReeferHaccpCertificate> {
-    const tenantId = req.user?.tenantId || 'demo-tenant-id';
-    return this.coldChainService.generateHaccpCertificate(tenantId, dto);
+    return this.coldChainService.generateHaccpCertificate(this.requireTenantId(req), dto);
   }
 
   @Get('certificates')
   async listCertificates(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query('reeferUnitId') reeferUnitId?: string,
-    @Query('tenantId') queryTenantId?: string,
   ): Promise<ReeferHaccpCertificate[]> {
-    const tenantId = req.user?.tenantId || queryTenantId;
-    if (!tenantId) {
-      return [];
-    }
-    return this.coldChainService.listHaccpCertificates(tenantId, reeferUnitId);
+    return this.coldChainService.listHaccpCertificates(this.requireTenantId(req), reeferUnitId);
   }
 }

@@ -27,6 +27,11 @@ const IGNORED_PATHS = [
   '.env.example',
   'check-secrets.cjs',
   'scratch',
+  'valhalla_custom_files',
+  'valhalla_tiles',
+  'maplibre-gl-worker.mjs',
+  `data${path.sep}osm`,
+  `public${path.sep}maps`,
 ];
 
 function scanDirectory(dir, violations = []) {
@@ -43,8 +48,8 @@ function scanDirectory(dir, violations = []) {
     if (entry.isDirectory()) {
       scanDirectory(fullPath, violations);
     } else if (entry.isFile()) {
-      // Ignorer fichiers binaires
-      if (/\.(png|jpg|jpeg|gif|ico|pdf|zip|tar|gz|lock)$/i.test(entry.name)) continue;
+      // Ignorer fichiers binaires et dalles cartographiques
+      if (/\.(png|jpg|jpeg|gif|ico|pdf|zip|tar|gz|lock|pmtiles|mbtiles|pbf|osm|gph|sqlite|sqlite3|db|bin|wasm|hgt)$/i.test(entry.name)) continue;
 
       try {
         const content = fs.readFileSync(fullPath, 'utf8');

@@ -4,6 +4,7 @@ import {
   FleetLiveAsset,
   RegisterDeviceDto,
   TelematicsDevice,
+  TelematicsSyncReport,
   TraccarGatewayHealth,
 } from '@docteurflotte/contracts';
 
@@ -37,6 +38,21 @@ export class TelematicsClient {
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || `Échec de l'enregistrement du boîtier (${res.status})`);
+    }
+    return res.json();
+  }
+
+  static async syncDevices(token: string): Promise<TelematicsSyncReport> {
+    const res = await fetch(`${API_BASE_URL}/telematics/sync`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || `Échec de la synchronisation Traccar / Flespi (${res.status})`);
     }
     return res.json();
   }

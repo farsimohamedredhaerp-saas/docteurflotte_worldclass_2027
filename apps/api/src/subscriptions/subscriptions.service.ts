@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
-import { DatabaseService } from '../database/database.service';
+import { DatabaseService, runInSystemContext, runInTenantContext } from '../database/database.service';
 import {
   SubscriptionPlan,
   TenantSubscription,
@@ -254,13 +254,15 @@ export class SubscriptionsService {
 
   async getAllPlans(): Promise<SubscriptionPlan[]> {
     try {
-      const res = await this.db.query<PlanRow>(
-        `SELECT id, code, name, description, billing_model, price_per_asset_dzd,
-                base_fee_dzd, billing_interval_months, min_assets, max_assets,
-                supported_modes, features, is_active, is_public, discount_tiers,
-                created_at, updated_at
-         FROM saas_subscription_plans
-         ORDER BY price_per_asset_dzd ASC`
+      const res = await runInSystemContext(this.db, (client) =>
+        client.query<PlanRow>(
+          `SELECT id, code, name, description, billing_model, price_per_asset_dzd,
+                  base_fee_dzd, billing_interval_months, min_assets, max_assets,
+                  supported_modes, features, is_active, is_public, discount_tiers,
+                  created_at, updated_at
+           FROM saas_subscription_plans
+           ORDER BY price_per_asset_dzd ASC`,
+        ),
       );
       if (res.rows && res.rows.length > 0) {
         return res.rows.map(this.mapPlanRow);
@@ -278,14 +280,16 @@ export class SubscriptionsService {
 
   async getPlanById(id: string): Promise<SubscriptionPlan> {
     try {
-      const res = await this.db.query<PlanRow>(
-        `SELECT id, code, name, description, billing_model, price_per_asset_dzd,
-                base_fee_dzd, billing_interval_months, min_assets, max_assets,
-                supported_modes, features, is_active, is_public, discount_tiers,
-                created_at, updated_at
-         FROM saas_subscription_plans
-         WHERE id = $1 OR code = $1`,
-        [id]
+      const res = await runInSystemContext(this.db, (client) =>
+        client.query<PlanRow>(
+          `SELECT id, code, name, description, billing_model, price_per_asset_dzd,
+                  base_fee_dzd, billing_interval_months, min_assets, max_assets,
+                  supported_modes, features, is_active, is_public, discount_tiers,
+                  created_at, updated_at
+           FROM saas_subscription_plans
+           WHERE id = $1 OR code = $1`,
+          [id],
+        ),
       );
       if (res.rows && res.rows[0]) {
         return this.mapPlanRow(res.rows[0]);
@@ -325,29 +329,31 @@ export class SubscriptionsService {
     };
 
     try {
-      await this.db.query(
-        `INSERT INTO saas_subscription_plans (
-           id, code, name, description, billing_model, price_per_asset_dzd,
-           base_fee_dzd, billing_interval_months, min_assets, max_assets,
-           supported_modes, features, is_active, is_public, discount_tiers
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-        [
-          newPlan.id,
-          newPlan.code,
-          newPlan.name,
-          newPlan.description,
-          newPlan.billingModel,
-          newPlan.pricePerAssetDzd,
-          newPlan.baseFeeDzd,
-          newPlan.billingIntervalMonths,
-          newPlan.minAssets,
-          newPlan.maxAssets,
-          JSON.stringify(newPlan.supportedModes),
-          JSON.stringify(newPlan.features),
-          newPlan.isActive,
-          newPlan.isPublic,
-          JSON.stringify(newPlan.discountTiers),
-        ]
+      await runInSystemContext(this.db, (client) =>
+        client.query(
+          `INSERT INTO saas_subscription_plans (
+             id, code, name, description, billing_model, price_per_asset_dzd,
+             base_fee_dzd, billing_interval_months, min_assets, max_assets,
+             supported_modes, features, is_active, is_public, discount_tiers
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+          [
+            newPlan.id,
+            newPlan.code,
+            newPlan.name,
+            newPlan.description,
+            newPlan.billingModel,
+            newPlan.pricePerAssetDzd,
+            newPlan.baseFeeDzd,
+            newPlan.billingIntervalMonths,
+            newPlan.minAssets,
+            newPlan.maxAssets,
+            JSON.stringify(newPlan.supportedModes),
+            JSON.stringify(newPlan.features),
+            newPlan.isActive,
+            newPlan.isPublic,
+            JSON.stringify(newPlan.discountTiers),
+          ],
+        ),
       );
     } catch {
       this.logger.debug('Persistance SQL du plan reportée, enregistrement mémoire.');
@@ -369,30 +375,32 @@ export class SubscriptionsService {
     };
 
     try {
-      await this.db.query(
-        `UPDATE saas_subscription_plans
-         SET code = $2, name = $3, description = $4, billing_model = $5,
-             price_per_asset_dzd = $6, base_fee_dzd = $7, billing_interval_months = $8,
-             min_assets = $9, max_assets = $10, supported_modes = $11, features = $12,
-             is_active = $13, is_public = $14, discount_tiers = $15, updated_at = NOW()
-         WHERE id = $1`,
-        [
-          existing.id,
-          updated.code,
-          updated.name,
-          updated.description,
-          updated.billingModel,
-          updated.pricePerAssetDzd,
-          updated.baseFeeDzd,
-          updated.billingIntervalMonths,
-          updated.minAssets,
-          updated.maxAssets,
-          JSON.stringify(updated.supportedModes),
-          JSON.stringify(updated.features),
-          updated.isActive,
-          updated.isPublic,
-          JSON.stringify(updated.discountTiers),
-        ]
+      await runInSystemContext(this.db, (client) =>
+        client.query(
+          `UPDATE saas_subscription_plans
+           SET code = $2, name = $3, description = $4, billing_model = $5,
+               price_per_asset_dzd = $6, base_fee_dzd = $7, billing_interval_months = $8,
+               min_assets = $9, max_assets = $10, supported_modes = $11, features = $12,
+               is_active = $13, is_public = $14, discount_tiers = $15, updated_at = NOW()
+           WHERE id = $1`,
+          [
+            existing.id,
+            updated.code,
+            updated.name,
+            updated.description,
+            updated.billingModel,
+            updated.pricePerAssetDzd,
+            updated.baseFeeDzd,
+            updated.billingIntervalMonths,
+            updated.minAssets,
+            updated.maxAssets,
+            JSON.stringify(updated.supportedModes),
+            JSON.stringify(updated.features),
+            updated.isActive,
+            updated.isPublic,
+            JSON.stringify(updated.discountTiers),
+          ],
+        ),
       );
     } catch {
       // fallback
@@ -409,7 +417,9 @@ export class SubscriptionsService {
   async deletePlan(id: string): Promise<{ success: boolean; message: string }> {
     const existing = await this.getPlanById(id);
     try {
-      await this.db.query(`DELETE FROM saas_subscription_plans WHERE id = $1`, [existing.id]);
+      await runInSystemContext(this.db, (client) =>
+        client.query(`DELETE FROM saas_subscription_plans WHERE id = $1`, [existing.id]),
+      );
     } catch {
       // fallback
     }
@@ -424,19 +434,21 @@ export class SubscriptionsService {
 
   async getAllTenantSubscriptions(): Promise<TenantSubscription[]> {
     try {
-      const res = await this.db.query<TenantSubRow>(
-        `SELECT ts.id, ts.tenant_id, pt.name AS tenant_name, pt.slug AS tenant_slug,
-                ts.plan_id, sp.name AS plan_name, sp.code AS plan_code,
-                ts.billing_model, ts.custom_price_per_asset_dzd, ts.custom_base_fee_dzd,
-                ts.discount_percent, ts.status, ts.start_date, ts.renewal_date,
-                ts.trial_ends_at, ts.allocated_vehicles_limit, ts.payment_terms,
-                ts.payment_method, ts.notes, ts.created_at, ts.updated_at,
-                sp.price_per_asset_dzd AS plan_price_per_asset_dzd,
-                sp.base_fee_dzd AS plan_base_fee_dzd
-         FROM tenant_subscriptions ts
-         JOIN platform_tenants pt ON pt.id = ts.tenant_id
-         JOIN saas_subscription_plans sp ON sp.id = ts.plan_id
-         ORDER BY ts.created_at DESC`
+      const res = await runInSystemContext(this.db, (client) =>
+        client.query<TenantSubRow>(
+          `SELECT ts.id, ts.tenant_id, pt.name AS tenant_name, pt.slug AS tenant_slug,
+                  ts.plan_id, sp.name AS plan_name, sp.code AS plan_code,
+                  ts.billing_model, ts.custom_price_per_asset_dzd, ts.custom_base_fee_dzd,
+                  ts.discount_percent, ts.status, ts.start_date, ts.renewal_date,
+                  ts.trial_ends_at, ts.allocated_vehicles_limit, ts.payment_terms,
+                  ts.payment_method, ts.notes, ts.created_at, ts.updated_at,
+                  sp.price_per_asset_dzd AS plan_price_per_asset_dzd,
+                  sp.base_fee_dzd AS plan_base_fee_dzd
+           FROM tenant_subscriptions ts
+           JOIN platform_tenants pt ON pt.id = ts.tenant_id
+           JOIN saas_subscription_plans sp ON sp.id = ts.plan_id
+           ORDER BY ts.created_at DESC`,
+        ),
       );
 
       if (res.rows && res.rows.length > 0) {
@@ -451,20 +463,22 @@ export class SubscriptionsService {
 
   async getTenantSubscription(tenantId: string): Promise<TenantSubscription> {
     try {
-      const res = await this.db.query<TenantSubRow>(
-        `SELECT ts.id, ts.tenant_id, pt.name AS tenant_name, pt.slug AS tenant_slug,
-                ts.plan_id, sp.name AS plan_name, sp.code AS plan_code,
-                ts.billing_model, ts.custom_price_per_asset_dzd, ts.custom_base_fee_dzd,
-                ts.discount_percent, ts.status, ts.start_date, ts.renewal_date,
-                ts.trial_ends_at, ts.allocated_vehicles_limit, ts.payment_terms,
-                ts.payment_method, ts.notes, ts.created_at, ts.updated_at,
-                sp.price_per_asset_dzd AS plan_price_per_asset_dzd,
-                sp.base_fee_dzd AS plan_base_fee_dzd
-         FROM tenant_subscriptions ts
-         JOIN platform_tenants pt ON pt.id = ts.tenant_id
-         JOIN saas_subscription_plans sp ON sp.id = ts.plan_id
-         WHERE ts.tenant_id = $1`,
-        [tenantId]
+      const res = await runInTenantContext(this.db, tenantId, (client) =>
+        client.query<TenantSubRow>(
+          `SELECT ts.id, ts.tenant_id, pt.name AS tenant_name, pt.slug AS tenant_slug,
+                  ts.plan_id, sp.name AS plan_name, sp.code AS plan_code,
+                  ts.billing_model, ts.custom_price_per_asset_dzd, ts.custom_base_fee_dzd,
+                  ts.discount_percent, ts.status, ts.start_date, ts.renewal_date,
+                  ts.trial_ends_at, ts.allocated_vehicles_limit, ts.payment_terms,
+                  ts.payment_method, ts.notes, ts.created_at, ts.updated_at,
+                  sp.price_per_asset_dzd AS plan_price_per_asset_dzd,
+                  sp.base_fee_dzd AS plan_base_fee_dzd
+           FROM tenant_subscriptions ts
+           JOIN platform_tenants pt ON pt.id = ts.tenant_id
+           JOIN saas_subscription_plans sp ON sp.id = ts.plan_id
+           WHERE ts.tenant_id = $1`,
+          [tenantId],
+        ),
       );
 
       if (res.rows && res.rows[0]) {
@@ -544,27 +558,29 @@ export class SubscriptionsService {
     };
 
     try {
-      await this.db.query(
-        `UPDATE tenant_subscriptions
-         SET plan_id = $2, billing_model = $3, custom_price_per_asset_dzd = $4,
-             custom_base_fee_dzd = $5, discount_percent = $6, status = $7,
-             renewal_date = $8, allocated_vehicles_limit = $9, payment_terms = $10,
-             payment_method = $11, notes = $12, updated_at = NOW()
-         WHERE tenant_id = $1`,
-        [
-          tenantId,
-          updated.planId,
-          updated.billingModel,
-          updated.customPricePerAssetDzd,
-          updated.customBaseFeeDzd,
-          updated.discountPercent,
-          updated.status,
-          updated.renewalDate,
-          updated.allocatedVehiclesLimit,
-          updated.paymentTerms,
-          updated.paymentMethod,
-          updated.notes,
-        ]
+      await runInTenantContext(this.db, tenantId, (client) =>
+        client.query(
+          `UPDATE tenant_subscriptions
+           SET plan_id = $2, billing_model = $3, custom_price_per_asset_dzd = $4,
+               custom_base_fee_dzd = $5, discount_percent = $6, status = $7,
+               renewal_date = $8, allocated_vehicles_limit = $9, payment_terms = $10,
+               payment_method = $11, notes = $12, updated_at = NOW()
+           WHERE tenant_id = $1`,
+          [
+            tenantId,
+            updated.planId,
+            updated.billingModel,
+            updated.customPricePerAssetDzd,
+            updated.customBaseFeeDzd,
+            updated.discountPercent,
+            updated.status,
+            updated.renewalDate,
+            updated.allocatedVehiclesLimit,
+            updated.paymentTerms,
+            updated.paymentMethod,
+            updated.notes,
+          ],
+        ),
       );
     } catch {
       // fallback
@@ -625,29 +641,31 @@ export class SubscriptionsService {
     };
 
     try {
-      await this.db.query(
-        `INSERT INTO tenant_subscription_invoices (
-           id, invoice_number, invoice_type, tenant_id, period_start, period_end,
-           total_vehicles_billed, unit_price_dzd, subtotal_ht_dzd, tva_rate,
-           tva_amount_dzd, stamp_duty_dzd, total_ttc_dzd, status, notes
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-        [
-          invoice.id,
-          invoice.invoiceNumber,
-          invoice.invoiceType,
-          invoice.tenantId,
-          invoice.periodStart,
-          invoice.periodEnd,
-          invoice.totalVehiclesBilled,
-          invoice.unitPriceDzd,
-          invoice.subtotalHtDzd,
-          invoice.tvaRate,
-          invoice.tvaAmountDzd,
-          invoice.stampDutyDzd,
-          invoice.totalTtcDzd,
-          invoice.status,
-          dto.notes || null,
-        ]
+      await runInTenantContext(this.db, tenantId, (client) =>
+        client.query(
+          `INSERT INTO tenant_subscription_invoices (
+             id, invoice_number, invoice_type, tenant_id, period_start, period_end,
+             total_vehicles_billed, unit_price_dzd, subtotal_ht_dzd, tva_rate,
+             tva_amount_dzd, stamp_duty_dzd, total_ttc_dzd, status, notes
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+          [
+            invoice.id,
+            invoice.invoiceNumber,
+            invoice.invoiceType,
+            invoice.tenantId,
+            invoice.periodStart,
+            invoice.periodEnd,
+            invoice.totalVehiclesBilled,
+            invoice.unitPriceDzd,
+            invoice.subtotalHtDzd,
+            invoice.tvaRate,
+            invoice.tvaAmountDzd,
+            invoice.stampDutyDzd,
+            invoice.totalTtcDzd,
+            invoice.status,
+            dto.notes || null,
+          ],
+        ),
       );
     } catch {
       // fallback
@@ -659,18 +677,20 @@ export class SubscriptionsService {
 
   async getInvoicesForTenant(tenantId: string): Promise<SubscriptionInvoice[]> {
     try {
-      const res = await this.db.query<SubscriptionInvoice>(
-        `SELECT id, invoice_number AS "invoiceNumber", invoice_type AS "invoiceType",
-                tenant_id AS "tenantId", period_start AS "periodStart", period_end AS "periodEnd",
-                total_vehicles_billed AS "totalVehiclesBilled", unit_price_dzd AS "unitPriceDzd",
-                subtotal_ht_dzd AS "subtotalHtDzd", tva_rate AS "tvaRate",
-                tva_amount_dzd AS "tvaAmountDzd", stamp_duty_dzd AS "stampDutyDzd",
-                total_ttc_dzd AS "totalTtcDzd", status, payment_reference AS "paymentReference",
-                paid_at AS "paidAt", created_at AS "createdAt"
-         FROM tenant_subscription_invoices
-         WHERE tenant_id = $1
-         ORDER BY created_at DESC`,
-        [tenantId]
+      const res = await runInTenantContext(this.db, tenantId, (client) =>
+        client.query<SubscriptionInvoice>(
+          `SELECT id, invoice_number AS "invoiceNumber", invoice_type AS "invoiceType",
+                  tenant_id AS "tenantId", period_start AS "periodStart", period_end AS "periodEnd",
+                  total_vehicles_billed AS "totalVehiclesBilled", unit_price_dzd AS "unitPriceDzd",
+                  subtotal_ht_dzd AS "subtotalHtDzd", tva_rate AS "tvaRate",
+                  tva_amount_dzd AS "tvaAmountDzd", stamp_duty_dzd AS "stampDutyDzd",
+                  total_ttc_dzd AS "totalTtcDzd", status, payment_reference AS "paymentReference",
+                  paid_at AS "paidAt", created_at AS "createdAt"
+           FROM tenant_subscription_invoices
+           WHERE tenant_id = $1
+           ORDER BY created_at DESC`,
+          [tenantId],
+        ),
       );
       if (res.rows && res.rows.length > 0) {
         return res.rows;
@@ -735,9 +755,11 @@ export class SubscriptionsService {
     let activeCount = 18;
     let idleCount = 7;
     try {
-      const assetCountRes = await this.db.query<{ count: string }>(
-        `SELECT COUNT(*) AS count FROM assets WHERE tenant_id = $1`,
-        [r.tenant_id]
+      const assetCountRes = await runInTenantContext(this.db, r.tenant_id, (client) =>
+        client.query<{ count: string }>(
+          `SELECT COUNT(*) AS count FROM assets WHERE tenant_id = $1`,
+          [r.tenant_id],
+        ),
       );
       if (assetCountRes.rows && assetCountRes.rows[0]) {
         const total = Number(assetCountRes.rows[0].count) || 25;

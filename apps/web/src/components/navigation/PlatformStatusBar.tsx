@@ -34,7 +34,7 @@ export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
   const isAiOnline = health?.ai?.state === 'online';
   const isSecurityOk = health?.security?.rlsEnforced ?? true;
 
-  const isAdmin = userRole === UserRole.PLATFORM_ADMIN || userRole === UserRole.TENANT_ADMIN;
+  const isPlatformAdmin = userRole === UserRole.PLATFORM_ADMIN;
 
   return (
     <div
@@ -118,7 +118,7 @@ export function PlatformStatusBar({ userRole }: PlatformStatusBarProps) {
 
         {/* INDICATEURS IA SOUVERAINE & CONFORMITÉ ANPDP */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          {isAdmin ? (
+          {isPlatformAdmin ? (
             <Link
               href="/admin/ai-observability"
               style={{

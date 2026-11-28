@@ -43,6 +43,8 @@ export interface LoginDto {
 
 export interface AuthResponse {
   accessToken: string;
+  refreshToken?: string;
+  expiresInSeconds?: number;
   user: AuthUser;
   tenant: {
     id: string;
@@ -53,6 +55,38 @@ export interface AuthResponse {
     isSetupCompleted: boolean;
     dataOrigin?: DataOrigin;
   };
+}
+
+export interface CreateTenantUserDto {
+  email: string;
+  firstName: string;
+  lastName: string;
+  role: UserRole;
+  temporaryPassword: string;
+  preferredLocale?: string;
+}
+
+export interface UpdateTenantUserRoleDto {
+  role: UserRole;
+}
+
+export interface UpdateTenantUserStatusDto {
+  isActive: boolean;
+}
+
+export interface ChangePasswordDto {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface ForgotPasswordDto {
+  email: string;
+  tenantSlug?: string;
+}
+
+export interface ResetPasswordDto {
+  token: string;
+  newPassword: string;
 }
 
 export interface UserProfileResponse {

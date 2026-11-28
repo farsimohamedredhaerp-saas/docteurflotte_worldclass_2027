@@ -45,9 +45,83 @@ jobs:
       - name: Run Automated Test Suites
         run: pnpm test
 
+      - name: Production Build Verification (All Workspaces)
+        run: pnpm build
+        env:
+          NODE_ENV: production
+          NEXT_PUBLIC_ENABLE_DEMO_MODE: 'false'
+
       - name: Run Sovereign & Security Guardrails
         run: node scripts/guardrails/verify-all.cjs
         env:
           NODE_ENV: test
           JWT_SECRET: docteurflotte_ci_dummy_secret_with_more_than_32_characters_strictly_for_tests
+
+  e2e-rls:
+    name: E2E & Multi-Tenant RLS Isolation (TimescaleDB + Redis)
+    runs-on: ubuntu-latest
+    needs: verify
+
+    services:
+      postgres:
+        image: timescale/timescaledb:latest-pg16
+        env:
+          POSTGRES_USER: docteurflotte_app
+          POSTGRES_PASSWORD: ci_postgres_password_strong_2027
+          POSTGRES_DB: docteurflotte_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U docteurflotte_app -d docteurflotte_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Shared Packages
+        run: pnpm --filter @docteurflotte/contracts build && pnpm --filter @docteurflotte/decision-engine build
+
+      - name: Initialize PostgreSQL RLS Role & Extensions
+        run: PGPASSWORD=ci_postgres_password_strong_2027 psql -h 127.0.0.1 -U docteurflotte_app -d docteurflotte_test -f infra/postgres/001-init-rls.sql
+
+      - name: Run API E2E & RLS Isolation Suite
+        run: pnpm --filter @docteurflotte/api test:e2e
+        env:
+          NODE_ENV: test
+          DATABASE_HOST: 127.0.0.1
+          DATABASE_PORT: 5432
+          DATABASE_USER: docteurflotte_app
+          DATABASE_PASSWORD: ci_postgres_password_strong_2027
+          DATABASE_NAME: docteurflotte_test
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6379
+          JWT_SECRET: docteurflotte_ci_dummy_secret_with_more_than_32_characters_strictly_for_tests
+          MISSION_ORDER_SIGNING_SECRET: docteurflotte_ci_mission_order_secret_32_chars_min
 

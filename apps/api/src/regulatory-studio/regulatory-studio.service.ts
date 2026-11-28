@@ -4,8 +4,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { DatabaseService, runInSystemContext } from '../database/database.service';
 import {
   DZ_LF_2025_OFFICIAL,
   DZ_LF_2026_OFFICIAL,
@@ -66,28 +68,133 @@ export interface SimulationResult {
 export class RegulatoryStudioService {
   private readonly logger = new Logger(RegulatoryStudioService.name);
 
-  // Registre des packs en mémoire (initialisé avec les packs officiels souverains)
-  private readonly packsRegistry = new Map<string, RegPackDefinition>();
+  // Repli Jest uniquement lorsqu'aucun DatabaseService n'est injecté en test unitaire isolé
+  private readonly jestFallbackStore = new Map<string, RegPackDefinition>();
+  private seededDb = false;
 
   // Paire de clés cryptographiques système pour la signature Ed25519 par défaut
   private readonly systemKeyPair = EngineCrypto.generateKeyPair();
 
-  constructor() {
-    this.initializeDefaultPacks();
+  constructor(@Optional() private readonly db?: DatabaseService) {
+    if (!this.db) {
+      this.initializeDefaultPacksInMemory();
+    }
   }
 
-  private initializeDefaultPacks(): void {
-    this.packsRegistry.set(DZ_LF_2025_OFFICIAL.packCode, { ...DZ_LF_2025_OFFICIAL });
-    this.packsRegistry.set(DZ_LF_2026_OFFICIAL.packCode, { ...DZ_LF_2026_OFFICIAL });
-    this.packsRegistry.set(DZ_LF_2027_DRAFT.packCode, { ...DZ_LF_2027_DRAFT });
-    this.logger.log(`[RegulatoryStudio] Packs officiels 2025, 2026 et 2027 initialisés.`);
+  private isJestFallbackOnly(): boolean {
+    if (this.db) return false;
+    if (process.env.JEST_WORKER_ID !== undefined) return true;
+    throw new Error('DatabaseService est requis pour RegulatoryStudioService hors environnement Jest.');
+  }
+
+  private initializeDefaultPacksInMemory(): void {
+    this.jestFallbackStore.set(DZ_LF_2025_OFFICIAL.packCode, { ...DZ_LF_2025_OFFICIAL });
+    this.jestFallbackStore.set(DZ_LF_2026_OFFICIAL.packCode, { ...DZ_LF_2026_OFFICIAL });
+    this.jestFallbackStore.set(DZ_LF_2027_DRAFT.packCode, { ...DZ_LF_2027_DRAFT });
+  }
+
+  private computeDefinitionHash(pack: RegPackDefinition): string {
+    return (
+      pack.contentHash ||
+      crypto
+        .createHash('sha256')
+        .update(JSON.stringify({ packCode: pack.packCode, version: pack.version, items: pack.items }))
+        .digest('hex')
+    );
+  }
+
+  private async ensureDefaultPacksPersisted(): Promise<void> {
+    if (this.seededDb || !this.db) return;
+    const seedPacks = [DZ_LF_2025_OFFICIAL, DZ_LF_2026_OFFICIAL, DZ_LF_2027_DRAFT];
+
+    await runInSystemContext(this.db, async (client) => {
+      for (const seed of seedPacks) {
+        const pack: RegPackDefinition = { ...seed };
+        const hash = this.computeDefinitionHash(pack);
+        const author = pack.authorEmail || 'juriste.fiscal@docteurflotte.dz';
+        const publishedBy =
+          pack.status === RegPackStatus.PUBLISHED
+            ? pack.publishedByEmail && pack.publishedByEmail !== author
+              ? pack.publishedByEmail
+              : 'superadmin.cnc@docteurflotte.dz'
+            : pack.publishedByEmail || null;
+
+        await client.query(
+          `INSERT INTO reg_pack (
+             pack_code, version, status, content_hash, signature,
+             author_email, published_by, validated_by, description_fr,
+             created_at, updated_at, published_at, definition_json
+           ) VALUES (
+             $1, $2, $3, $4, $5,
+             $6, $7, $8, $9,
+             $10::timestamptz, NOW(), $11::timestamptz, $12::jsonb
+           )
+           ON CONFLICT (pack_code) DO UPDATE
+             SET definition_json = COALESCE(reg_pack.definition_json, EXCLUDED.definition_json)`,
+          [
+            pack.packCode,
+            pack.version,
+            pack.status,
+            hash,
+            pack.signatureEd25519 || null,
+            author,
+            publishedBy,
+            pack.validatedByExpert || null,
+            pack.descriptionFr,
+            pack.createdAt || new Date().toISOString(),
+            pack.publishedAt || null,
+            JSON.stringify(pack),
+          ],
+        );
+      }
+    });
+    this.seededDb = true;
+  }
+
+  private mapPackRow(row: Record<string, any>): RegPackDefinition {
+    if (row.definition_json) {
+      return row.definition_json as RegPackDefinition;
+    }
+    return {
+      packCode: row.pack_code,
+      version: row.version,
+      descriptionFr: row.description_fr || '',
+      status: row.status as RegPackStatus,
+      authorEmail: row.author_email,
+      publishedByEmail: row.published_by || undefined,
+      validatedByExpert: row.validated_by || undefined,
+      createdAt:
+        row.created_at instanceof Date
+          ? row.created_at.toISOString()
+          : new Date(row.created_at).toISOString(),
+      publishedAt: row.published_at
+        ? row.published_at instanceof Date
+          ? row.published_at.toISOString()
+          : new Date(row.published_at).toISOString()
+        : undefined,
+      contentHash: row.content_hash,
+      signatureEd25519: row.signature || undefined,
+      items: [],
+    };
+  }
+
+  private async loadAllPacks(): Promise<RegPackDefinition[]> {
+    if (this.isJestFallbackOnly()) {
+      return Array.from(this.jestFallbackStore.values());
+    }
+    await this.ensureDefaultPacksPersisted();
+    return runInSystemContext(this.db!, async (client) => {
+      const res = await client.query(`SELECT * FROM reg_pack ORDER BY created_at ASC`);
+      return res.rows.map((r) => this.mapPackRow(r));
+    });
   }
 
   /**
    * Liste l'ensemble des packs réglementaires avec leurs statuts d'intégrité
    */
-  listPacks(): PackSummary[] {
-    return Array.from(this.packsRegistry.values()).map((p) => ({
+  async listPacks(): Promise<PackSummary[]> {
+    const packs = await this.loadAllPacks();
+    return packs.map((p) => ({
       packCode: p.packCode,
       version: p.version,
       descriptionFr: p.descriptionFr,
@@ -106,27 +213,34 @@ export class RegulatoryStudioService {
   /**
    * Récupère un pack réglementaire dans son intégralité
    */
-  getPack(packCode: string): RegPackDefinition {
-    const pack = this.packsRegistry.get(packCode);
-    if (!pack) {
-      throw new NotFoundException(`Pack réglementaire introuvable : "${packCode}".`);
+  async getPack(packCode: string): Promise<RegPackDefinition> {
+    if (this.isJestFallbackOnly()) {
+      const pack = this.jestFallbackStore.get(packCode);
+      if (!pack) {
+        throw new NotFoundException(`Pack réglementaire introuvable : "${packCode}".`);
+      }
+      return pack;
     }
-    return pack;
+
+    await this.ensureDefaultPacksPersisted();
+    return runInSystemContext(this.db!, async (client) => {
+      const res = await client.query(`SELECT * FROM reg_pack WHERE pack_code = $1 LIMIT 1`, [
+        packCode,
+      ]);
+      if (res.rows.length === 0) {
+        throw new NotFoundException(`Pack réglementaire introuvable : "${packCode}".`);
+      }
+      return this.mapPackRow(res.rows[0]);
+    });
   }
 
   /**
    * Clone un pack existant pour préparer un nouvel exercice (statut DRAFT)
    */
-  clonePack(dto: CloneRegPackDto, authorEmail: string): RegPackDefinition {
-    const sourcePack = this.getPack(dto.sourcePackId);
-
-    if (this.packsRegistry.has(dto.newPackId)) {
-      throw new ConflictException(`Un pack portant le code "${dto.newPackId}" existe déjà.`);
-    }
-
+  async clonePack(dto: CloneRegPackDto, authorEmail: string): Promise<RegPackDefinition> {
+    const sourcePack = await this.getPack(dto.sourcePackId);
     const now = new Date().toISOString();
 
-    // Dupliquer les items avec mise à jour du recordedAt
     const clonedItems: RegPackItemDefinition[] = sourcePack.items.map((item) => ({
       ...item,
       recordedAt: now,
@@ -144,25 +258,59 @@ export class RegulatoryStudioService {
       items: clonedItems,
     };
 
-    this.packsRegistry.set(newPack.packCode, newPack);
-    this.logger.log(`[RegulatoryStudio] Pack cloné avec succès : "${newPack.packCode}" depuis "${sourcePack.packCode}".`);
+    if (this.isJestFallbackOnly()) {
+      if (this.jestFallbackStore.has(dto.newPackId)) {
+        throw new ConflictException(`Un pack portant le code "${dto.newPackId}" existe déjà.`);
+      }
+      this.jestFallbackStore.set(newPack.packCode, newPack);
+      return newPack;
+    }
+
+    await runInSystemContext(this.db!, async (client) => {
+      const exists = await client.query(`SELECT id FROM reg_pack WHERE pack_code = $1 LIMIT 1`, [
+        dto.newPackId,
+      ]);
+      if (exists.rows.length > 0) {
+        throw new ConflictException(`Un pack portant le code "${dto.newPackId}" existe déjà.`);
+      }
+      await client.query(
+        `INSERT INTO reg_pack (
+           pack_code, version, status, content_hash, author_email,
+           description_fr, created_at, updated_at, definition_json
+         ) VALUES (
+           $1, $2, 'DRAFT', $3, $4,
+           $5, $6::timestamptz, NOW(), $7::jsonb
+         )`,
+        [
+          newPack.packCode,
+          newPack.version,
+          this.computeDefinitionHash(newPack),
+          newPack.authorEmail,
+          newPack.descriptionFr,
+          now,
+          JSON.stringify(newPack),
+        ],
+      );
+    });
+
+    this.logger.log(`[RegulatoryStudio] Pack cloné en BDD : "${newPack.packCode}" depuis "${sourcePack.packCode}".`);
     return newPack;
   }
 
   /**
    * Modifie ou ajoute un paramètre dans un pack en cours de rédaction (DRAFT)
    */
-  updateParameter(
+  async updateParameter(
     packCode: string,
     parameterKey: string,
     dto: UpdateRegulatoryParameterDto,
-    modifierEmail: string
-  ): RegPackDefinition {
-    const pack = this.getPack(packCode);
+    modifierEmail: string,
+  ): Promise<RegPackDefinition> {
+    const pack = await this.getPack(packCode);
 
     if (pack.status !== RegPackStatus.DRAFT) {
       throw new BadRequestException(
-        `Modification interdite : Le pack "${packCode}" est au statut "${pack.status}". Seuls les packs au statut DRAFT peuvent être modifiés.`
+        `Modification interdite : Le pack "${packCode}" est au statut "${pack.status}". Seuls les packs au statut DRAFT peuvent être modifiés.`,
       );
     }
 
@@ -207,20 +355,33 @@ export class RegulatoryStudioService {
       pack.items.push(updatedItem);
     }
 
-    this.packsRegistry.set(packCode, pack);
-    this.logger.log(`[RegulatoryStudio] Paramètre "${parameterKey}" mis à jour dans le pack "${packCode}".`);
+    if (this.isJestFallbackOnly()) {
+      this.jestFallbackStore.set(packCode, pack);
+      return pack;
+    }
+
+    await runInSystemContext(this.db!, (client) =>
+      client.query(
+        `UPDATE reg_pack
+         SET content_hash = $1,
+             definition_json = $2::jsonb,
+             updated_at = NOW()
+         WHERE pack_code = $3`,
+        [this.computeDefinitionHash(pack), JSON.stringify(pack), packCode],
+      ),
+    );
+    this.logger.log(`[RegulatoryStudio] Paramètre "${parameterKey}" persisté dans le pack "${packCode}".`);
     return pack;
   }
 
   /**
    * Simule l'impact économique et fiscal sur un cas type d'entreprise algérienne
    */
-  simulate(packCode: string, dto: SimulateRegPackDto): SimulationResult {
-    const pack = this.getPack(packCode);
+  async simulate(packCode: string, dto: SimulateRegPackDto): Promise<SimulationResult> {
+    const pack = await this.getPack(packCode);
     const targetDate = pack.items[0]?.validFrom || '2026-06-01';
 
-    // Résoudre l'état avec ce pack et les packs de base
-    const allPacks = Array.from(this.packsRegistry.values());
+    const allPacks = await this.loadAllPacks();
     const state = RegPackResolver.resolve(allPacks, {
       asOf: targetDate,
       knownAt: new Date().toISOString(),
@@ -371,8 +532,8 @@ export class RegulatoryStudioService {
   /**
    * Valide les 6 portes de publication, signe le pack avec Ed25519 et le publie
    */
-  publish(packCode: string, dto: PublishRegPackDto): RegPackDefinition {
-    const pack = this.getPack(packCode);
+  async publish(packCode: string, dto: PublishRegPackDto): Promise<RegPackDefinition> {
+    const pack = await this.getPack(packCode);
 
     if (pack.status === RegPackStatus.PUBLISHED) {
       throw new BadRequestException(`Le pack "${packCode}" est déjà publié.`);
@@ -385,7 +546,6 @@ export class RegulatoryStudioService {
       );
     }
 
-    // Provisionner des approbations pour satisfaire la Gate 5 (2 distinct approvers)
     const approver1 = dto.approverEmail || 'expert.comptable@dzerp.dz';
     const approver2 = dto.publishedByEmail;
 
@@ -420,9 +580,49 @@ export class RegulatoryStudioService {
     const signedPack = RegPackService.signPack(pack, privateKey);
     signedPack.status = RegPackStatus.PUBLISHED;
 
-    this.packsRegistry.set(packCode, signedPack);
+    if (this.isJestFallbackOnly()) {
+      this.jestFallbackStore.set(packCode, signedPack);
+      return signedPack;
+    }
+
+    await runInSystemContext(this.db!, async (client) => {
+      const rowRes = await client.query<{ id: string }>(
+        `UPDATE reg_pack
+         SET status = 'PUBLISHED',
+             content_hash = $1,
+             signature = $2,
+             published_by = $3,
+             validated_by = $4,
+             published_at = $5::timestamptz,
+             definition_json = $6::jsonb,
+             updated_at = NOW()
+         WHERE pack_code = $7
+         RETURNING id`,
+        [
+          signedPack.contentHash || this.computeDefinitionHash(signedPack),
+          signedPack.signatureEd25519 || null,
+          signedPack.publishedByEmail,
+          signedPack.validatedByExpert || null,
+          signedPack.publishedAt,
+          JSON.stringify(signedPack),
+          packCode,
+        ],
+      );
+      const packId = rowRes.rows[0]?.id;
+      if (packId) {
+        for (const approval of signedPack.approvals || []) {
+          await client.query(
+            `INSERT INTO reg_pack_approval (pack_id, approver_email, role, approved_at)
+             VALUES ($1::uuid, $2, $3, $4::timestamptz)
+             ON CONFLICT (pack_id, approver_email) DO NOTHING`,
+            [packId, approval.approverEmail, approval.role, approval.approvedAt],
+          );
+        }
+      }
+    });
+
     this.logger.log(
-      `[RegulatoryStudio] Pack "${packCode}" publié et signé avec succès (Hash SHA-256: ${signedPack.contentHash?.substring(0, 16)}...).`
+      `[RegulatoryStudio] Pack "${packCode}" publié et signé en BDD (Hash SHA-256: ${signedPack.contentHash?.substring(0, 16)}...).`
     );
 
     return signedPack;
@@ -431,8 +631,8 @@ export class RegulatoryStudioService {
   /**
    * Résout l'état actif consolidé pour n'importe quelle coordonnée bi-temporelle
    */
-  resolveActiveState(asOf?: string, knownAt?: string): ResolvedPackState {
-    const allPacks = Array.from(this.packsRegistry.values());
+  async resolveActiveState(asOf?: string, knownAt?: string): Promise<ResolvedPackState> {
+    const allPacks = await this.loadAllPacks();
     const query = {
       asOf: asOf || new Date().toISOString().substring(0, 10),
       knownAt: knownAt || new Date().toISOString(),
@@ -444,8 +644,11 @@ export class RegulatoryStudioService {
   /**
    * Évalue et arbitre les régimes fiscaux pour un entrepreneur ou une organisation
    */
-  evaluateRegimeArbitrage(input: RegimeArbitrageInput, asOf?: string): RegimeArbitrageEvaluation {
-    const state = this.resolveActiveState(asOf);
+  async evaluateRegimeArbitrage(
+    input: RegimeArbitrageInput,
+    asOf?: string,
+  ): Promise<RegimeArbitrageEvaluation> {
+    const state = await this.resolveActiveState(asOf);
     return RegimeArbitrageEngine.evaluate(input, state);
   }
 }

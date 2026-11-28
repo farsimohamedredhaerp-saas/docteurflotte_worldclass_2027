@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { QueryResultRow } from 'pg';
 import { DatabaseService } from '../database/database.service';
 import {
@@ -59,7 +59,10 @@ export class DigitalTwinService {
     if (typeof this.db.withTenantContext === 'function') {
       return this.db.withTenantContext(tenantId, (client) => client.query<R>(sql, params));
     }
-    return this.db.query<R>(sql, params);
+    if (process.env.JEST_WORKER_ID !== undefined && typeof this.db.query === 'function') {
+      return this.db.query<R>(sql, params);
+    }
+    throw new Error('withTenantContext est requis pour DigitalTwinService.');
   }
 
   async getDigitalTwinsForTenant(tenantId: string): Promise<DigitalTwinAsset[]> {
@@ -74,25 +77,8 @@ export class DigitalTwinService {
     );
 
     const assets = assetsRes?.rows || [];
-    const defaultOdo = 120500;
-
     if (assets.length === 0) {
-      // Actif de démonstration par défaut si le parc est vide (tenant démo ou visiteur)
-      return [
-        this.buildDeterministicTwin(
-          'ast-kangoo-01',
-          'Renault Kangoo 1.5 dCi',
-          'VEH-016-ALG',
-          'Renault',
-          'Kangoo Express',
-          2022,
-          defaultOdo,
-          16, // Alger
-          1.05,
-          1.1,
-          rates,
-        ),
-      ];
+      return [];
     }
 
     return assets.map((a, idx: number) => {
@@ -130,22 +116,10 @@ export class DigitalTwinService {
       [assetId, tenantId],
     );
 
-    const defaultOdo = 120500;
+    const defaultOdo = 0;
     const a = assetRes?.rows?.[0];
     if (!a) {
-      return this.buildDeterministicTwin(
-        assetId,
-        'Renault Kangoo 1.5 dCi',
-        'VEH-016-ALG',
-        'Renault',
-        'Kangoo Express',
-        2022,
-        defaultOdo,
-        16, // Alger
-        1.15,
-        1.1,
-        rates,
-      );
+      throw new NotFoundException(`Actif ${assetId} introuvable pour le Jumeau Numérique.`);
     }
 
     return this.buildDeterministicTwin(

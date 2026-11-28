@@ -1,9 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Asset, AssetCategory, AssetStatus, DataOrigin, MeterType } from '@docteurflotte/contracts';
+import {
+  Asset,
+  AssetCategory,
+  AssetStatus,
+  DataOrigin,
+  MeterType,
+  TelematicsDevice,
+} from '@docteurflotte/contracts';
 import { AuthClient } from '@/lib/api-auth';
 import { AssetClient } from '@/lib/api-assets';
+import { TelematicsClient } from '@/lib/api-telematics';
 import { OEMScraperClient, NormalizedOEMTemplate } from '@/lib/api-oem-scraper';
 import { useDemoMode } from '@/context/DemoModeContext';
 import { useNotification } from '@/lib/hooks/useNotification';
@@ -20,6 +28,7 @@ export function useAssetsData() {
 
   const [token, setToken] = useState<string | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [telematicsDevices, setTelematicsDevices] = useState<TelematicsDevice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -29,8 +38,12 @@ export function useAssetsData() {
   const loadAssets = useCallback(async (authToken: string) => {
     setIsLoading(true);
     try {
-      const data = await AssetClient.listAssets(authToken);
+      const [data, devices] = await Promise.all([
+        AssetClient.listAssets(authToken),
+        TelematicsClient.listDevices(authToken).catch(() => [] as TelematicsDevice[]),
+      ]);
       setAssets(data);
+      setTelematicsDevices(devices);
       return data;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erreur de chargement des actifs.';
@@ -159,9 +172,41 @@ export function useAssetsData() {
 
     setIsSubmitting(true);
     try {
-      const created = await AssetClient.createAsset(data, token);
-      notification.notifySuccess(`Actif « ${created.name} » (${created.code}) enregistré.`);
+      const payload: CreateAssetFormData = {
+        name: data.name,
+        code: data.code,
+        category: data.category,
+        brand: data.brand,
+        model: data.model,
+        year: data.year,
+        primaryMeterType: data.primaryMeterType,
+        initialMeterValue: data.initialMeterValue,
+        maintenanceIntervalValue: data.maintenanceIntervalValue,
+        ...(data.telematicsDeviceId ? { telematicsDeviceId: data.telematicsDeviceId } : {}),
+        ...(data.telematicsImei?.trim()
+          ? {
+              telematicsImei: data.telematicsImei.trim(),
+              ...(data.telematicsDeviceName?.trim()
+                ? { telematicsDeviceName: data.telematicsDeviceName.trim() }
+                : {}),
+              ...(data.telematicsDeviceModel?.trim()
+                ? { telematicsDeviceModel: data.telematicsDeviceModel.trim() }
+                : {}),
+              syncToGateways: data.syncToGateways !== false,
+            }
+          : {}),
+      };
+      const created = await AssetClient.createAsset(payload, token);
+      const imeiSuffix = created.boundDevice?.uniqueId
+        ? ` + boîtier IMEI ${created.boundDevice.uniqueId} appairé`
+        : '';
+      notification.notifySuccess(`Actif « ${created.name} » (${created.code}) enregistré${imeiSuffix}.`);
       setAssets((prev) => [created, ...prev]);
+      if (created.boundDevice) {
+        TelematicsClient.listDevices(token)
+          .then(setTelematicsDevices)
+          .catch(() => null);
+      }
       return true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Échec de l'enregistrement.";
@@ -274,6 +319,7 @@ export function useAssetsData() {
   return {
     token,
     assets,
+    telematicsDevices,
     isLoading,
     isSubmitting,
     isUpdating,

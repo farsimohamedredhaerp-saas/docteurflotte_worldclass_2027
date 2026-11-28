@@ -72,6 +72,9 @@ export class HealthService {
   }
 
   private resolveDatabaseUrl(): string | undefined {
+    const runtimeUrl = this.configService.get<string>('DATABASE_RUNTIME_URL') || process.env.DATABASE_RUNTIME_URL;
+    if (runtimeUrl) return runtimeUrl;
+
     const directUrl = this.configService.get<string>('DATABASE_URL');
     if (directUrl) return directUrl;
 

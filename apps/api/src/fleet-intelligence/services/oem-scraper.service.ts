@@ -1,5 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { Pool } from 'pg';
+import { DatabaseService } from '../../database/database.service';
 
 export interface OEMIngestDto {
   vin?: string;
@@ -55,7 +56,7 @@ export interface BulkCrawlResult {
 @Injectable()
 export class OemScraperService implements OnModuleDestroy {
   private readonly logger = new Logger(OemScraperService.name);
-  private readonly pgPool: Pool;
+  private pgPool: Pool | null = null;
 
   private readonly COMMON_PARK_ALIASES: Record<string, Record<string, [string, string, string]>> = {
     'renault trucks': {
@@ -104,21 +105,29 @@ export class OemScraperService implements OnModuleDestroy {
     },
   };
 
-  constructor() {
-    const dbUrl =
-      process.env.DATABASE_URL ||
-      (process.env.DATABASE_HOST && process.env.DATABASE_USER && process.env.DATABASE_NAME
-        ? `postgresql://${encodeURIComponent(process.env.DATABASE_USER)}${process.env.DATABASE_PASSWORD ? `:${encodeURIComponent(process.env.DATABASE_PASSWORD)}` : ''}@${process.env.DATABASE_HOST}:${process.env.DATABASE_PORT || '5432'}/${encodeURIComponent(process.env.DATABASE_NAME)}`
-        : 'postgresql://docteurflotte:docteurflotte_dev_password_local_only@localhost:5434/docteurflotte_dev');
+  constructor(@Optional() private readonly databaseService?: DatabaseService) {}
 
-    this.pgPool = new Pool({
-      connectionString: dbUrl,
-      max: 10,
-    });
+  private getPgPool(): Pool {
+    if (!this.pgPool) {
+      const dbUrl =
+        process.env.DATABASE_RUNTIME_URL ||
+        this.databaseService?.getRuntimeConnectionString?.() ||
+        process.env.DATABASE_URL ||
+        (process.env.DATABASE_HOST && process.env.DATABASE_USER && process.env.DATABASE_NAME
+          ? `postgresql://${encodeURIComponent(process.env.DATABASE_USER)}${process.env.DATABASE_PASSWORD ? `:${encodeURIComponent(process.env.DATABASE_PASSWORD)}` : ''}@${process.env.DATABASE_HOST}:${process.env.DATABASE_PORT || '5432'}/${encodeURIComponent(process.env.DATABASE_NAME)}`
+          : 'postgresql://docteurflotte:docteurflotte_dev_password_local_only@localhost:5434/docteurflotte_dev');
+      this.pgPool = new Pool({
+        connectionString: dbUrl,
+        max: 10,
+      });
+    }
+    return this.pgPool;
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.pgPool.end().catch(() => null);
+    if (this.pgPool) {
+      await this.pgPool.end().catch(() => null);
+    }
   }
 
   resolveSignature(dto: OEMIngestDto): { make: string; model: string; engine: string; category: string; wmi: string } {
@@ -287,7 +296,8 @@ export class OemScraperService implements OnModuleDestroy {
     }
 
     try {
-      const templateRes = await this.pgPool.query(
+      const pool = this.getPgPool();
+      const templateRes = await pool.query(
         `INSERT INTO oem_maintenance_templates (
           wmi_prefix, make, model, engine_code, asset_category, fuel_type,
           ref_consumption_l_100km, ref_consumption_l_hour, oil_capacity_liters, oil_norm_spec
@@ -302,7 +312,7 @@ export class OemScraperService implements OnModuleDestroy {
       const templateId = templateRes.rows[0]?.id;
       if (templateId) {
         for (const t of tasks) {
-          await this.pgPool.query(
+          await pool.query(
             `INSERT INTO oem_maintenance_tasks (
               template_id, task_code, task_name, subsystem,
               normal_interval_km, normal_interval_months, normal_interval_engine_hours,

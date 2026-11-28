@@ -28,6 +28,7 @@ const LegacyAssetsPage = dynamic(
 function AssetsContainer() {
   const {
     assets,
+    telematicsDevices,
     isLoading,
     isSubmitting,
     isUpdating,
@@ -131,6 +132,7 @@ function AssetsContainer() {
         onClose={() => setIsAddOpen(false)}
         onSubmit={createAsset}
         onResolveOem={resolveOem}
+        availableDevices={telematicsDevices}
         isSubmitting={isSubmitting}
         isResolvingOem={isResolvingOem}
       />

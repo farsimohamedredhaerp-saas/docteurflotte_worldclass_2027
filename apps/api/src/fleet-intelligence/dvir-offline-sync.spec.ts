@@ -6,6 +6,8 @@ import { SubstitutionOptimizerService } from './services/substitution-optimizer.
 import { FinancialArbitrageService } from './services/financial-arbitrage.service';
 import { RegulatoryMissionOrderService } from './services/regulatory-mission-order.service';
 import { DispatchDecisionController } from './controllers/dispatch-decision.controller';
+import { JwtAuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import {
   DVIRInspectionType,
   DVIRItemStatus,
@@ -36,7 +38,12 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
         FinancialArbitrageService,
         RegulatoryMissionOrderService,
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     dvirService = module.get<DvirService>(DvirService);
     dvirController = module.get<DvirController>(DvirController);
@@ -46,7 +53,7 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
   });
 
   describe('1. Soumission unitaire & Détection de défaillance critique', () => {
-    it('doit valider une inspection conforme sans ordre de travail', () => {
+    it('doit valider une inspection conforme sans ordre de travail', async () => {
       const submission: DVIRSubmissionDto = {
         assetId: 'ast-kangoo-01',
         driverId: 'drv-mourad-01',
@@ -61,7 +68,7 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
         submittedAt: '2026-11-01T07:00:00.000Z',
       };
 
-      const report = dvirController.submitReport(submission, { tenantId: 'tenant-algeria-logistics' });
+      const report = await dvirController.submitReport(submission, { tenantId: 'tenant-algeria-logistics' });
 
       expect(report.isCompliant).toBe(true);
       expect(report.hasCriticalFailures).toBe(false);
@@ -69,7 +76,7 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
       expect(report.assetId).toBe('ast-kangoo-01');
     });
 
-    it('doit bloquer immédiatement le véhicule en cas de défaillance critique et générer un OT atelier', () => {
+    it('doit bloquer immédiatement le véhicule en cas de défaillance critique et générer un OT atelier', async () => {
       const criticalSubmission: DVIRSubmissionDto = {
         assetId: 'ast-man-02',
         driverId: 'drv-karim-02',
@@ -83,7 +90,7 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
         submittedAt: '2026-11-01T07:30:00.000Z',
       };
 
-      const report = dvirController.submitReport(criticalSubmission, { tenantId: 'tenant-algeria-logistics' });
+      const report = await dvirController.submitReport(criticalSubmission, { tenantId: 'tenant-algeria-logistics' });
 
       expect(report.isCompliant).toBe(false);
       expect(report.hasCriticalFailures).toBe(true);
@@ -91,12 +98,12 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
       expect(report.generatedWorkOrderId).toContain('ot-dvir-ast-man-02');
 
       // Vérifier le statut via l'endpoint de consultation
-      const statusCheck = dvirController.getAssetDvirStatus('ast-man-02', { tenantId: 'tenant-algeria-logistics' });
+      const statusCheck = await dvirController.getAssetDvirStatus('ast-man-02', { tenantId: 'tenant-algeria-logistics' });
       expect(statusCheck.isBlockedByDvir).toBe(true);
       expect(statusCheck.latestReport?.hasCriticalFailures).toBe(true);
     });
 
-    it('doit persister fidèlement la signature tactile du chauffeur et les photos de preuves compressées (Axe A)', () => {
+    it('doit persister fidèlement la signature tactile du chauffeur et les photos de preuves compressÃ©es (Axe A)', async () => {
       const mockSignature = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAACWAQMAAAB6Q004...==';
       const mockPhotoProof = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP...==';
 
@@ -121,14 +128,14 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
         submittedAt: '2026-11-01T08:15:00.000Z',
       };
 
-      const report = dvirController.submitReport(signedSubmission, { tenantId: 'tenant-signature-test' });
+      const report = await dvirController.submitReport(signedSubmission, { tenantId: 'tenant-signature-test' });
 
       // Vérification de la persistance de la signature
       expect(report.signatureDataUrl).toBe(mockSignature);
       expect(report.items[0].photoUrl).toBe(mockPhotoProof);
 
       // Vérification dans l'historique de consultation
-      const fetchedReports = dvirController.getReports('ast-actros-04', { tenantId: 'tenant-signature-test' });
+      const fetchedReports = await dvirController.getReports('ast-actros-04', { tenantId: 'tenant-signature-test' });
       expect(fetchedReports.length).toBeGreaterThanOrEqual(1);
       expect(fetchedReports[0].signatureDataUrl).toBe(mockSignature);
       expect(fetchedReports[0].items[0].photoUrl).toBe(mockPhotoProof);
@@ -136,7 +143,7 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
   });
 
   describe('2. Synchronisation différée par lot (Store-and-Forward / Zones Blanches)', () => {
-    it('doit réordonner chronologiquement les fiches arrivant dans le désordre réseau', () => {
+    it('doit réordonner chronologiquement les fiches arrivant dans le désordre réseau', async () => {
       // Scénario : Le camion traverse le corridor Ouargla -> In Salah -> Tamanrasset (zones blanches)
       // 3 inspections sont prises sur l'appareil à T1 (08h00), T2 (12h00), T3 (17h00).
       // En raison des sauts de réseau 4G, le serveur les reçoit dans le désordre : [T3, T1, T2]
@@ -181,7 +188,7 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
         ],
       };
 
-      const syncResult = dvirController.syncOfflineBatch(batchPayload, { tenantId: 'tenant-sahara-freight' });
+      const syncResult = await dvirController.syncOfflineBatch(batchPayload, { tenantId: 'tenant-sahara-freight' });
 
       expect(syncResult.totalReceived).toBe(3);
       expect(syncResult.syncedCount).toBe(3);
@@ -195,7 +202,7 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
       expect(processed[2].submittedAt).toBe('2026-11-01T17:00:00.000Z');
     });
 
-    it('doit garantir l’idempotence lors d’un rejeu de lot de synchronisation (zéro doublon d’OT)', () => {
+    it('doit garantir l’idempotence lors d’un rejeu de lot de synchronisation (zéro doublon d’OT)', async () => {
       const submission: DVIRSubmissionDto = {
         assetId: 'ast-actros-04',
         driverId: 'drv-bilal-04',
@@ -210,23 +217,23 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
 
       // 1er envoi
       const batch1: DVIRSyncBatchDto = { reports: [submission] };
-      const res1 = dvirController.syncOfflineBatch(batch1, { tenantId: 'tenant-idempotence' });
+      const res1 = await dvirController.syncOfflineBatch(batch1, { tenantId: 'tenant-idempotence' });
       expect(res1.syncedCount).toBe(1);
       expect(res1.generatedWorkOrderIds.length).toBe(1);
       const firstOtId = res1.generatedWorkOrderIds[0];
 
       // 2e envoi identique (rejeu réseau après timeout)
-      const res2 = dvirController.syncOfflineBatch(batch1, { tenantId: 'tenant-idempotence' });
+      const res2 = await dvirController.syncOfflineBatch(batch1, { tenantId: 'tenant-idempotence' });
       expect(res2.syncedCount).toBe(1);
       // Le rapport existant est retourné sans régénérer un nouvel OT différent
       expect(res2.processedReports[0].generatedWorkOrderId).toBe(firstOtId);
 
       // Vérifier le total dans le registre
-      const allReports = dvirController.getReports('tenant-idempotence', { tenantId: 'tenant-idempotence' });
+      const allReports = await dvirController.getReports('tenant-idempotence', { tenantId: 'tenant-idempotence' });
       expect(allReports.length).toBe(1);
     });
 
-    it('doit maintenir une étanchéité multi-tenant absolue entre tenants distincts', () => {
+    it('doit maintenir une étanchéité multi-tenant absolue entre tenants distincts', async () => {
       const reportTenantA: DVIRSubmissionDto = {
         assetId: 'ast-vul-16',
         driverId: 'drv-a',
@@ -245,11 +252,11 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
         submittedAt: '2026-11-01T10:05:00.000Z',
       };
 
-      dvirController.syncOfflineBatch({ reports: [reportTenantA] }, { tenantId: 'tenant-alger' });
-      dvirController.syncOfflineBatch({ reports: [reportTenantB] }, { tenantId: 'tenant-oran' });
+      await dvirController.syncOfflineBatch({ reports: [reportTenantA] }, { tenantId: 'tenant-alger' });
+      await dvirController.syncOfflineBatch({ reports: [reportTenantB] }, { tenantId: 'tenant-oran' });
 
-      const reportsAlger = dvirController.getReports('tenant-alger', { tenantId: 'tenant-alger' });
-      const reportsOran = dvirController.getReports('tenant-oran', { tenantId: 'tenant-oran' });
+      const reportsAlger = await dvirController.getReports('tenant-alger', { tenantId: 'tenant-alger' });
+      const reportsOran = await dvirController.getReports('tenant-oran', { tenantId: 'tenant-oran' });
 
       expect(reportsAlger.length).toBe(1);
       expect(reportsAlger[0].assetId).toBe('ast-vul-16');
@@ -260,7 +267,7 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
   });
 
   describe('3. Cycle Complet E2E : Couplage DVIR Hors-Ligne & Moteur de Dispatching TOPSIS', () => {
-    it('doit bloquer le véhicule recalé par un DVIR synchronisé et assigner automatiquement un véhicule de secours', () => {
+    it('doit bloquer le véhicule recalé par un DVIR synchronisé et assigner automatiquement un véhicule de secours', async () => {
       // Étape 1 : Le véhicule ast-t480-primary subit une inspection DVIR avec défaillance critique
       const criticalDvir: DVIRSubmissionDto = {
         assetId: 'ast-t480-primary',
@@ -274,8 +281,8 @@ describe('DVIR Mobile Offline-First & Store-and-Forward Sync Tests', () => {
         submittedAt: '2026-11-01T06:00:00.000Z',
       };
 
-      dvirController.syncOfflineBatch({ reports: [criticalDvir] }, { tenantId: 'tenant-transport-dz' });
-      const isBlocked = dvirService.hasActiveCriticalDvirBlock('ast-t480-primary', 'tenant-transport-dz');
+      await dvirController.syncOfflineBatch({ reports: [criticalDvir] }, { tenantId: 'tenant-transport-dz' });
+      const isBlocked = await dvirService.hasActiveCriticalDvirBlock('ast-t480-primary', 'tenant-transport-dz');
       expect(isBlocked).toBe(true);
 
       // Étape 2 : Demande de dispatching d'une mission lourde de fret industriel Alger (16) -> Ouargla (30)

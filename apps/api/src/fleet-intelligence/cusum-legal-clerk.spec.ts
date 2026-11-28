@@ -96,7 +96,7 @@ describe('Pilier 1 : Greffier Juridique CUSUM & Correction Topographique Valhall
 
       // Sceau cryptographique global
       expect(report.hmacSignature).toHaveLength(64);
-      expect(service.getReportById(report.reportId)).toBeDefined();
+      expect(await service.getReportById(report.reportId)).toBeDefined();
     });
   });
 
@@ -182,10 +182,41 @@ describe('Pilier 1 : Greffier Juridique CUSUM & Correction Topographique Valhall
         location: { ...input1.location, wilayaCode: 31, wilayaName: 'Oran' },
       });
 
-      const list = service.listReports();
+      const list = await service.listReports();
       expect(list.length).toBeGreaterThanOrEqual(2);
-      expect(service.getReportById(rep1.reportId)).toBeDefined();
-      expect(service.getReportById(rep2.reportId)).toBeDefined();
+      expect(await service.getReportById(rep1.reportId)).toBeDefined();
+      expect(await service.getReportById(rep2.reportId)).toBeDefined();
+    });
+
+    it('résout automatiquement la pente routière via ValhallaClientService si roadGradePercent est absent', async () => {
+      const mockValhalla = {
+        getRoadGradeAtPoint: jest.fn().mockResolvedValue({
+          roadGradePercent: 11.5,
+          elevationM: 420,
+          source: 'VALHALLA',
+        }),
+      };
+      const serviceWithValhalla = new CusumLegalClerkService(undefined, mockValhalla as any);
+
+      const report = await serviceWithValhalla.generateAuditReport({
+        eventId: 'EVT-VALHALLA-AUTO-GRADE',
+        vehicleId: 'v-chif',
+        vehiclePlate: '00900-116-09',
+        location: {
+          latitude: 36.32,
+          longitude: 2.76,
+          wilayaCode: 9,
+          wilayaName: 'Blida',
+          roadName: 'Gorges de la Chiffa (RN1)',
+        },
+        telemetry: { speedKmh: 0, engineRpm: 0, ignitionOn: false, durationStationarySeconds: 900 },
+        fuelReading: { tankCapacityLiters: 400, rawLevelsLiters: [280, 258], tankLengthMeters: 2.0 },
+        context: { nearestNaftalStationKm: 12, hasLegitimateFuelReceipt: false },
+      });
+
+      expect(mockValhalla.getRoadGradeAtPoint).toHaveBeenCalledWith(36.32, 2.76);
+      expect(report.preComputedGraph.location.roadGradePercent).toBe(11.5);
+      expect(report.status).toBe('CLASSEMENT_SANS_SUITE');
     });
   });
 });

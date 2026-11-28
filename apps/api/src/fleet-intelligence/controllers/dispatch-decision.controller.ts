@@ -1,8 +1,15 @@
-import { Controller, Post, Body, BadRequestException } from '@nestjs/common';
+import { Controller, Post, Body, BadRequestException, Optional, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../../auth/auth.guard';
+import { Roles } from '../../auth/roles.decorator';
+import { RolesGuard } from '../../auth/roles.guard';
 import {
   FinancialArbitrageDecision,
+  MissionRequestDto,
   RegulatoryMissionOrderData,
+  UserRole,
+  VehicleStateDto,
 } from '@docteurflotte/contracts';
+import { ValhallaClientService } from '../../routing/valhalla-client.service';
 import {
   DispatchDecisionResult,
   DispatchEvaluationPayloadDto,
@@ -28,13 +35,78 @@ export {
 };
 
 @Controller('api/v1/dispatch')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(
+  UserRole.PLATFORM_ADMIN,
+  UserRole.TENANT_ADMIN,
+  UserRole.FLEET_MANAGER,
+  UserRole.MAINTENANCE_SUPERVISOR,
+  UserRole.OPERATOR,
+)
 export class DispatchDecisionController {
   constructor(
     private readonly gateService: AlgerianRegulatoryGateService,
     private readonly optimizerService: SubstitutionOptimizerService,
     private readonly arbitrageService: FinancialArbitrageService,
     private readonly missionOrderService: RegulatoryMissionOrderService,
-  ) {}
+    @Optional() private readonly valhallaClient?: ValhallaClientService,
+  ) { }
+
+  private async resolveValhallaRouteSummary(
+    mission: MissionRequestDto,
+    vehicle: VehicleStateDto,
+    avoidPolygons: Record<string, unknown>[],
+  ): Promise<DispatchDecisionResult['valhallaRoute'] | undefined> {
+    if (
+      !this.valhallaClient ||
+      typeof mission.originLat !== 'number' ||
+      typeof mission.originLon !== 'number' ||
+      typeof mission.destinationLat !== 'number' ||
+      typeof mission.destinationLon !== 'number'
+    ) {
+      return undefined;
+    }
+
+    const route = await this.valhallaClient.computeTruckRoute({
+      origin: { lat: mission.originLat, lon: mission.originLon },
+      destination: { lat: mission.destinationLat, lon: mission.destinationLon },
+      costing: vehicle.grossVehicleWeightTons > 3.5 ? 'truck' : 'auto',
+      truckOptions: {
+        weightTons: vehicle.grossVehicleWeightTons,
+        hazmat: mission.requiresHazmatAdr,
+      },
+      excludePolygonsGeoJson: avoidPolygons,
+    });
+
+    return {
+      distanceKm: route.distanceKm,
+      durationMinutes: route.durationMinutes,
+      maxGradientPct: route.elevationProfile.maxGradientPct,
+      routingSource: route.routingSource,
+    };
+  }
+
+  @Post('evaluate-with-route')
+  async evaluateAndAssignWithRoute(
+    @Body() payload: DispatchEvaluationPayloadDto,
+  ): Promise<DispatchDecisionResult> {
+    const decision = this.evaluateAndAssign(payload);
+    if (!decision.assignedVehicleId) {
+      return decision;
+    }
+    const assignedVehicle = payload.fleetVehicles.find(
+      (v) => v.vehicleId === decision.assignedVehicleId,
+    );
+    if (!assignedVehicle) {
+      return decision;
+    }
+    const valhallaRoute = await this.resolveValhallaRouteSummary(
+      payload.mission,
+      assignedVehicle,
+      decision.valhallaAvoidPolygons,
+    );
+    return { ...decision, valhallaRoute };
+  }
 
   @Post('evaluate-and-assign')
   evaluateAndAssign(@Body() payload: DispatchEvaluationPayloadDto): DispatchDecisionResult {

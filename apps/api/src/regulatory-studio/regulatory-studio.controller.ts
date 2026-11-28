@@ -34,7 +34,7 @@ export class RegulatoryStudioController {
    * Liste tous les packs réglementaires (officiels et brouillons)
    */
   @Get()
-  listPacks(): PackSummary[] {
+  async listPacks(): Promise<PackSummary[]> {
     return this.studioService.listPacks();
   }
 
@@ -42,7 +42,7 @@ export class RegulatoryStudioController {
    * Détails complets d'un pack réglementaire
    */
   @Get(':packCode')
-  getPack(@Param('packCode') packCode: string): RegPackDefinition {
+  async getPack(@Param('packCode') packCode: string): Promise<RegPackDefinition> {
     return this.studioService.getPack(packCode);
   }
 
@@ -50,11 +50,11 @@ export class RegulatoryStudioController {
    * Résout et compile l'état réglementaire actif pour une date asOf
    */
   @Get(':packCode/active-state')
-  resolveActiveState(
+  async resolveActiveState(
     @Query('asOf') asOf?: string,
     @Query('knownAt') knownAt?: string
-  ): { asOf: string; knownAt: string; parametersCount: number; parameters: Record<string, string> } {
-    const state = this.studioService.resolveActiveState(asOf, knownAt);
+  ): Promise<{ asOf: string; knownAt: string; parametersCount: number; parameters: Record<string, string> }> {
+    const state = await this.studioService.resolveActiveState(asOf, knownAt);
     const map = state.compileParameterMap();
     const parameters: Record<string, string> = {};
     for (const [k, v] of map.entries()) {
@@ -73,10 +73,10 @@ export class RegulatoryStudioController {
    * Cloner un pack vers un nouvel exercice en brouillon
    */
   @Post('clone')
-  clonePack(
+  async clonePack(
     @Body() dto: CloneRegPackDto,
     @Req() req: any
-  ): RegPackDefinition {
+  ): Promise<RegPackDefinition> {
     const authorEmail = req.user?.email || 'superadmin@docteurflotte.dz';
     return this.studioService.clonePack(dto, authorEmail);
   }
@@ -85,12 +85,12 @@ export class RegulatoryStudioController {
    * Modifier ou ajouter un paramètre bitemporel avec référence légale obligatoire
    */
   @Put(':packCode/parameters/:parameterKey')
-  updateParameter(
+  async updateParameter(
     @Param('packCode') packCode: string,
     @Param('parameterKey') parameterKey: string,
     @Body() dto: UpdateRegulatoryParameterDto,
     @Req() req: any
-  ): RegPackDefinition {
+  ): Promise<RegPackDefinition> {
     const modifierEmail = req.user?.email || 'superadmin@docteurflotte.dz';
     return this.studioService.updateParameter(packCode, parameterKey, dto, modifierEmail);
   }
@@ -99,10 +99,10 @@ export class RegulatoryStudioController {
    * Simuler l'impact fiscal et économique sur un profil d'entreprise algérien
    */
   @Post(':packCode/simulate')
-  simulate(
+  async simulate(
     @Param('packCode') packCode: string,
     @Body() dto: SimulateRegPackDto
-  ): SimulationResult {
+  ): Promise<SimulationResult> {
     return this.studioService.simulate(packCode, dto);
   }
 
@@ -110,10 +110,10 @@ export class RegulatoryStudioController {
    * Signer par Ed25519 et publier officiellement le pack
    */
   @Post(':packCode/publish')
-  publish(
+  async publish(
     @Param('packCode') packCode: string,
     @Body() dto: PublishRegPackDto
-  ): RegPackDefinition {
+  ): Promise<RegPackDefinition> {
     return this.studioService.publish(packCode, dto);
   }
 
@@ -121,9 +121,9 @@ export class RegulatoryStudioController {
    * Simuler l'arbitrage prescriptif des 4 régimes fiscaux pour une organisation
    */
   @Post('arbitrage-regimes')
-  simulateRegimeArbitrage(
+  async simulateRegimeArbitrage(
     @Body() dto: RegimeArbitrageDto
-  ): RegimeArbitrageEvaluation {
+  ): Promise<RegimeArbitrageEvaluation> {
     return this.studioService.evaluateRegimeArbitrage({
       ...dto,
       fiscalYear: dto.fiscalYear || new Date().getFullYear(),

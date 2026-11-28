@@ -1,13 +1,65 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface RuntimeDbRoleStatus {
+  roleName: string;
+  isSuperuser: boolean;
+  bypassRls: boolean;
+}
+
+/**
+ * Exécute une opération dans le contexte RLS strict d'un tenant (`withTenantContext`).
+ * Fail-closed en runtime réel : ne tolère le repli `query()` qu'en test unitaire Jest mocké.
+ */
+export async function runInTenantContext<T>(
+  db: DatabaseService,
+  tenantId: string,
+  fn: (client: { query: PoolClient['query'] }) => Promise<T>,
+): Promise<T> {
+  if (typeof db.withTenantContext === 'function') {
+    return db.withTenantContext(tenantId, fn);
+  }
+  if (process.env.JEST_WORKER_ID !== undefined && typeof db.query === 'function') {
+    return fn({ query: ((...args: Parameters<PoolClient['query']>) => (db.query as (...a: unknown[]) => unknown)(...args)) as PoolClient['query'] });
+  }
+  throw new Error('withTenantContext est requis pour tout accès PostgreSQL scopé tenant.');
+}
+
+/**
+ * Exécute une opération système contrôlée (`withSystemContext`, rôle non-tenant).
+ * Fail-closed en runtime réel : ne tolère le repli `getPool().query()` / `query()` qu'en test Jest mocké.
+ */
+export async function runInSystemContext<T>(
+  db: DatabaseService,
+  fn: (client: { query: PoolClient['query'] }) => Promise<T>,
+): Promise<T> {
+  if (typeof db.withSystemContext === 'function') {
+    return db.withSystemContext(fn);
+  }
+  if (process.env.JEST_WORKER_ID !== undefined) {
+    const pool = typeof db.getPool === 'function' ? db.getPool() : null;
+    if (pool && typeof pool.query === 'function') {
+      return fn({ query: pool.query.bind(pool) as PoolClient['query'] });
+    }
+    if (typeof db.query === 'function') {
+      return fn({ query: ((...args: Parameters<PoolClient['query']>) => (db.query as (...a: unknown[]) => unknown)(...args)) as PoolClient['query'] });
+    }
+  }
+  throw new Error('withSystemContext est requis pour tout accès PostgreSQL système.');
+}
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseService.name);
   private pool: Pool | null = null;
+  private resolvedRuntimeUrl: string | null = null;
+  private runtimeRoleStatus: RuntimeDbRoleStatus | null = null;
 
   constructor(private readonly configService: ConfigService) {}
 
@@ -37,11 +89,122 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     return 'postgresql://docteurflotte:docteurflotte_dev_password_local_only@localhost:5434/docteurflotte_dev';
   }
 
+  private resolveMigrationConnectionString(): string {
+    return (
+      this.configService.get<string>('DATABASE_MIGRATION_URL')?.trim() ||
+      this.resolveConnectionString()
+    );
+  }
+
+  getRuntimeConnectionString(): string {
+    if (this.resolvedRuntimeUrl) {
+      return this.resolvedRuntimeUrl;
+    }
+    const explicitRuntime =
+      this.configService.get<string>('DATABASE_RUNTIME_URL')?.trim() ||
+      process.env.DATABASE_RUNTIME_URL?.trim();
+    if (explicitRuntime) {
+      return explicitRuntime;
+    }
+    return this.resolveConnectionString();
+  }
+
+  getRuntimeRoleStatus(): RuntimeDbRoleStatus | null {
+    return this.runtimeRoleStatus;
+  }
+
+  private buildRuntimeUrlFromMigration(baseUrl: string, runtimeUser: string, runtimePassword: string): string {
+    const parsed = new URL(baseUrl);
+    parsed.username = runtimeUser;
+    parsed.password = runtimePassword;
+    return parsed.toString();
+  }
+
   async onModuleInit(): Promise<void> {
-    const connectionString = this.resolveConnectionString();
+    const migrationConnectionString = this.resolveMigrationConnectionString();
+    const explicitRuntimeUrl =
+      this.configService.get<string>('DATABASE_RUNTIME_URL')?.trim() ||
+      process.env.DATABASE_RUNTIME_URL?.trim();
+    const isProd = this.configService.get<string>('NODE_ENV') === 'production';
+
+    let derivedRuntimeUrl: string | null = explicitRuntimeUrl || null;
+
+    // 1. Pool éphémère dédié aux migrations DDL uniquement (fermé immédiatement après)
+    const migrationPool = new Pool({
+      connectionString: migrationConnectionString,
+      max: 2,
+      idleTimeoutMillis: 10000,
+      connectionTimeoutMillis: 3000,
+    });
+
+    try {
+      const client = await migrationPool.connect();
+      try {
+        await this.runMigrations(client);
+
+        if (!derivedRuntimeUrl) {
+          const roleCheck = await client.query<{
+            rolname: string;
+            rolsuper: boolean;
+            rolbypassrls: boolean;
+          }>(
+            `SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`,
+          );
+          const currentRole = roleCheck.rows[0];
+          if (currentRole && (currentRole.rolsuper || currentRole.rolbypassrls)) {
+            if (isProd) {
+              throw new Error(
+                `FATAL: Le rôle "${currentRole.rolname}" possède SUPERUSER/BYPASSRLS et DATABASE_RUNTIME_URL n'est pas configurée.`,
+              );
+            }
+            const devRuntimePass =
+              this.configService.get<string>('DATABASE_RUNTIME_PASSWORD')?.trim() ||
+              crypto.randomBytes(24).toString('hex');
+            const escapedPass = devRuntimePass.replace(/'/g, "''");
+            await client.query(
+              `ALTER ROLE df_runtime_app WITH LOGIN PASSWORD '${escapedPass}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT`,
+            );
+            derivedRuntimeUrl = this.buildRuntimeUrlFromMigration(
+              migrationConnectionString,
+              'df_runtime_app',
+              devRuntimePass,
+            );
+          } else {
+            derivedRuntimeUrl = migrationConnectionString;
+          }
+        } else if (this.configService.get<string>('DATABASE_RUNTIME_PASSWORD')?.trim()) {
+          const configuredPass = this.configService
+            .get<string>('DATABASE_RUNTIME_PASSWORD')!
+            .trim()
+            .replace(/'/g, "''");
+          await client.query(
+            `ALTER ROLE df_runtime_app WITH LOGIN PASSWORD '${configuredPass}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT`,
+          );
+        }
+
+        this.logger.log('Migrations multi-tenant & durcissement RLS Gate 0 exécutés.');
+      } finally {
+        client.release();
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isProd && msg.startsWith('FATAL:')) {
+        await migrationPool.end().catch(() => null);
+        throw err;
+      }
+      this.logger.warn(
+        `Initialisation automatique du schéma reportée (PostgreSQL non disponible ou erreur: ${msg})`,
+      );
+    } finally {
+      await migrationPool.end().catch(() => null);
+    }
+
+    // 2. Pool runtime applicatif strictement non-superuser & NOBYPASSRLS
+    this.resolvedRuntimeUrl = derivedRuntimeUrl || this.resolveConnectionString();
+    process.env.DATABASE_RUNTIME_URL = this.resolvedRuntimeUrl;
 
     this.pool = new Pool({
-      connectionString,
+      connectionString: this.resolvedRuntimeUrl,
       max: Number(this.configService.get<string>('DB_POOL_MAX') || 20),
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 3000,
@@ -52,18 +215,34 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     });
 
     try {
-      const client = await this.pool.connect();
-      try {
-        await this.runMigrations(client);
-        this.logger.log('Connexion PostgreSQL établie et schéma multi-tenant initialisé.');
-      } finally {
-        client.release();
+      const runtimeRes = await this.pool.query<{
+        rolname: string;
+        rolsuper: boolean;
+        rolbypassrls: boolean;
+      }>(`SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`);
+      const roleRow = runtimeRes.rows[0];
+      if (roleRow) {
+        this.runtimeRoleStatus = {
+          roleName: roleRow.rolname,
+          isSuperuser: Boolean(roleRow.rolsuper),
+          bypassRls: Boolean(roleRow.rolbypassrls),
+        };
+        if (roleRow.rolsuper || roleRow.rolbypassrls) {
+          const msg = `Rôle PostgreSQL runtime non conforme (${roleRow.rolname}: superuser=${roleRow.rolsuper}, bypassrls=${roleRow.rolbypassrls})`;
+          if (isProd) {
+            throw new Error(`FATAL: ${msg}`);
+          }
+          this.logger.error(msg);
+        } else {
+          this.logger.log(
+            `Pool runtime PostgreSQL actif sous rôle restreint "${roleRow.rolname}" (rolsuper=false, rolbypassrls=false).`,
+          );
+        }
       }
     } catch (err: unknown) {
+      if (isProd) throw err;
       const msg = err instanceof Error ? err.message : String(err);
-      this.logger.warn(
-        `Initialisation automatique du schéma reportée (PostgreSQL non disponible ou erreur: ${msg})`,
-      );
+      this.logger.warn(`Vérification du rôle runtime PostgreSQL reportée: ${msg}`);
     }
   }
 
@@ -83,6 +262,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
    * en fixant strictement `SET LOCAL app.current_tenant_id` et `SET LOCAL ROLE df_tenant_role`.
    */
   async withTenantContext<T>(tenantId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    if (!tenantId || !UUID_REGEX.test(tenantId.trim())) {
+      throw new BadRequestException('Contexte tenant UUID valide obligatoire.');
+    }
     if (!this.pool) {
       throw new Error('Base de données non disponible.');
     }
@@ -92,7 +274,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       await client.query('BEGIN');
       await client.query('SET LOCAL ROLE df_tenant_role');
       await client.query('SELECT set_config($1, $2, true)', ['app.system_context', 'false']);
-      await client.query('SELECT set_config($1, $2, true)', ['app.current_tenant_id', tenantId]);
+      await client.query('SELECT set_config($1, $2, true)', ['app.current_tenant_id', tenantId.trim()]);
       const result = await fn(client);
       await client.query('COMMIT');
       return result;
@@ -313,8 +495,13 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
       CREATE INDEX IF NOT EXISTS idx_telematics_devices_tenant_id ON telematics_devices(tenant_id);
       CREATE INDEX IF NOT EXISTS idx_telematics_devices_unique_id ON telematics_devices(unique_id);
+      ALTER TABLE telematics_devices ADD COLUMN IF NOT EXISTS hardware_imei VARCHAR(100);
+      ALTER TABLE telematics_devices ADD COLUMN IF NOT EXISTS assigned_by_email VARCHAR(255);
+      ALTER TABLE telematics_devices ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ DEFAULT NOW();
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_global_telematics_device_unique_id ON telematics_devices(unique_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_global_telematics_hardware_imei ON telematics_devices(hardware_imei) WHERE hardware_imei IS NOT NULL AND hardware_imei <> '';
 
-      -- Table d'Appairage Horodaté Actif-Boîtier (Gate 3)
+      -- Table d'Appairage Horodaté Actif-Boîtier (Gate 3 + Gouvernance Réglementaire DZ)
       CREATE TABLE IF NOT EXISTS asset_device_bindings (
         id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
         tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -322,14 +509,80 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         device_id UUID NOT NULL REFERENCES telematics_devices(id) ON DELETE CASCADE,
         bound_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         unbound_at TIMESTAMPTZ,
-        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        is_active BOOLEAN NOT NULL DEFAULT FALSE,
+        approval_status VARCHAR(40) NOT NULL DEFAULT 'PENDING_ADMIN_APPROVAL',
+        requested_by_email VARCHAR(255),
+        reviewed_by_email VARCHAR(255),
+        reviewed_at TIMESTAMPTZ,
+        rejection_reason TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+
+      ALTER TABLE asset_device_bindings ADD COLUMN IF NOT EXISTS approval_status VARCHAR(40) NOT NULL DEFAULT 'PENDING_ADMIN_APPROVAL';
+      ALTER TABLE asset_device_bindings ADD COLUMN IF NOT EXISTS requested_by_email VARCHAR(255);
+      ALTER TABLE asset_device_bindings ADD COLUMN IF NOT EXISTS reviewed_by_email VARCHAR(255);
+      ALTER TABLE asset_device_bindings ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+      ALTER TABLE asset_device_bindings ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+      ALTER TABLE asset_device_bindings ALTER COLUMN is_active SET DEFAULT FALSE;
+
+      -- Rétro-compatibilité : marquer les anciennes liaisons actives et historiques clôturées pré-migration comme approuvées
+      UPDATE asset_device_bindings
+      SET approval_status = 'APPROVED',
+          reviewed_by_email = COALESCE(reviewed_by_email, 'system-migration@docteurflotte.dz'),
+          reviewed_at = COALESCE(reviewed_at, bound_at)
+      WHERE is_active = TRUE
+        AND approval_status = 'PENDING_ADMIN_APPROVAL'
+        AND reviewed_at IS NULL;
+
+      UPDATE asset_device_bindings
+      SET approval_status = 'APPROVED',
+          reviewed_by_email = COALESCE(reviewed_by_email, 'system-migration@docteurflotte.dz'),
+          reviewed_at = COALESCE(reviewed_at, unbound_at, bound_at)
+      WHERE is_active = FALSE
+        AND unbound_at IS NOT NULL
+        AND approval_status = 'PENDING_ADMIN_APPROVAL'
+        AND reviewed_at IS NULL;
 
       CREATE INDEX IF NOT EXISTS idx_asset_device_bindings_tenant_id ON asset_device_bindings(tenant_id);
       CREATE INDEX IF NOT EXISTS idx_asset_device_bindings_asset_id ON asset_device_bindings(asset_id);
       CREATE INDEX IF NOT EXISTS idx_asset_device_bindings_device_id ON asset_device_bindings(device_id);
       CREATE INDEX IF NOT EXISTS idx_asset_device_bindings_active ON asset_device_bindings(tenant_id, is_active);
+      CREATE INDEX IF NOT EXISTS idx_asset_device_bindings_approval_status ON asset_device_bindings(approval_status, created_at DESC);
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_active_binding_per_device ON asset_device_bindings(device_id) WHERE is_active = TRUE;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_active_binding_per_asset ON asset_device_bindings(asset_id) WHERE is_active = TRUE;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_pending_binding_per_device ON asset_device_bindings(device_id) WHERE approval_status = 'PENDING_ADMIN_APPROVAL';
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_pending_binding_per_asset ON asset_device_bindings(asset_id) WHERE approval_status = 'PENDING_ADMIN_APPROVAL';
+
+      -- Trigger d'invariant strict DEVICE -> ASSET -> TENANT & Validation Admin SaaS obligatoire
+      CREATE OR REPLACE FUNCTION fn_enforce_asset_device_binding_governance()
+      RETURNS TRIGGER AS $bind$
+      DECLARE
+        v_asset_tenant UUID;
+        v_device_tenant UUID;
+      BEGIN
+        SELECT tenant_id INTO v_asset_tenant FROM assets WHERE id = NEW.asset_id;
+        IF v_asset_tenant IS NULL OR v_asset_tenant <> NEW.tenant_id THEN
+          RAISE EXCEPTION 'SECURITY_VIOLATION: L''actif % n''appartient pas au tenant %.', NEW.asset_id, NEW.tenant_id;
+        END IF;
+
+        SELECT tenant_id INTO v_device_tenant FROM telematics_devices WHERE id = NEW.device_id;
+        IF v_device_tenant IS NULL OR v_device_tenant <> NEW.tenant_id THEN
+          RAISE EXCEPTION 'SECURITY_VIOLATION: Le boîtier % n''appartient pas au tenant %.', NEW.device_id, NEW.tenant_id;
+        END IF;
+
+        IF NEW.is_active = TRUE AND COALESCE(NEW.approval_status, 'PENDING_ADMIN_APPROVAL') <> 'APPROVED' THEN
+          RAISE EXCEPTION 'REGULATORY_VIOLATION: Un appairage ne peut pas être activé sans validation Admin SaaS (statut=%).', NEW.approval_status;
+        END IF;
+
+        RETURN NEW;
+      END;
+      $bind$ LANGUAGE plpgsql;
+
+      DROP TRIGGER IF EXISTS trg_enforce_asset_device_binding_governance ON asset_device_bindings;
+      CREATE TRIGGER trg_enforce_asset_device_binding_governance
+        BEFORE INSERT OR UPDATE ON asset_device_bindings
+        FOR EACH ROW
+        EXECUTE FUNCTION fn_enforce_asset_device_binding_governance();
 
       -- Table des Positions Télématiques Idempotentes (Gate 3)
       CREATE TABLE IF NOT EXISTS telematics_positions (
@@ -355,6 +608,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       CREATE INDEX IF NOT EXISTS idx_telematics_positions_tenant_id ON telematics_positions(tenant_id);
       CREATE INDEX IF NOT EXISTS idx_telematics_positions_device_id ON telematics_positions(device_id);
       CREATE INDEX IF NOT EXISTS idx_telematics_positions_recorded_at ON telematics_positions(recorded_at);
+      CREATE INDEX IF NOT EXISTS idx_telematics_positions_asset_recorded ON telematics_positions(asset_id, recorded_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_telematics_positions_tenant_asset_recorded ON telematics_positions(tenant_id, asset_id, recorded_at DESC);
 
       -- Table des Arbitrages & Décisions Explicables (Gate 4)
       CREATE TABLE IF NOT EXISTS decision_recommendations (
@@ -724,15 +979,22 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       if (fs.existsSync(dir)) {
         const files = fs
           .readdirSync(dir)
-          .filter((f) => f.endsWith('.sql'))
+          .filter((f) => f.endsWith('.sql') && !f.toLowerCase().includes('rollback'))
           .sort();
+        const idempotentPgCodes = new Set(['42P07', '42710', '42701', '42P16', '23505']);
         for (const file of files) {
           try {
             const sql = fs.readFileSync(path.join(dir, file), 'utf8');
             await client.query(sql);
           } catch (migErr: unknown) {
+            const pgCode = (migErr as { code?: string })?.code;
             const msg = migErr instanceof Error ? migErr.message : String(migErr);
-            this.logger.debug(`Migration ${file} ignorée ou déjà appliquée: ${msg}`);
+            if (pgCode && idempotentPgCodes.has(pgCode)) {
+              this.logger.debug(`Migration ${file} déjà appliquée (${pgCode}): ${msg}`);
+              continue;
+            }
+            this.logger.error(`Échec critique de la migration ${file}: ${msg}`);
+            throw migErr;
           }
         }
         break;

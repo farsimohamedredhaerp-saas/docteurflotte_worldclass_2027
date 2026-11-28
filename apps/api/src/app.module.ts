@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { HealthModule } from './health/health.module';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './auth/auth.module';
+import { UsersModule } from './users/users.module';
 import { TenantsModule } from './tenants/tenants.module';
 import { AssetsModule } from './assets/assets.module';
 import { WorkOrdersModule } from './work-orders/work-orders.module';
@@ -18,6 +19,7 @@ import { SovereignRagModule } from './sovereign-rag/sovereign-rag.module';
 import { WorkshopVoiceModule } from './workshop-voice/workshop-voice.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { HardwareLicenseModule } from './security/hardware-license/hardware-license.module';
+import { EvidenceModule } from './evidence/evidence.module';
 import { FiscalComplianceModule } from './fiscal-compliance/fiscal-compliance.module';
 import { ChantiersEnginsModule } from './chantiers-engins/chantiers-engins.module';
 import { RentalModule } from './rental/rental.module';
@@ -30,6 +32,10 @@ import { SaharanAgricultureModule } from './saharan-agriculture/saharan-agricult
 import { MiningQuarriesModule } from './mining-quarries/mining-quarries.module';
 import { TmdAdrModule } from './tmd-adr/tmd-adr.module';
 import { RegulatoryStudioModule } from './regulatory-studio/regulatory-studio.module';
+import { MonitoringModule } from './monitoring/monitoring.module';
+import { StorageModule } from './storage/storage.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { RoutingModule } from './routing/routing.module';
 
 @Module({
   imports: [
@@ -37,11 +43,17 @@ import { RegulatoryStudioModule } from './regulatory-studio/regulatory-studio.mo
       isGlobal: true,
       envFilePath: ['.env.local', '.env', '../../.env.local', '../../.env'],
     }),
+    MonitoringModule,
     HardwareLicenseModule,
     EngineRulesModule,
     DatabaseModule,
+    EvidenceModule,
     HealthModule,
     AuthModule,
+    UsersModule,
+    StorageModule,
+    NotificationsModule,
+    RoutingModule,
     TenantsModule,
     AssetsModule,
     WorkOrdersModule,

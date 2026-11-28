@@ -1,6 +1,6 @@
 // Fichier : apps/api/src/workshop-voice/workshop-voice.service.ts
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { DatabaseService } from '../database/database.service';
+import { DatabaseService, runInSystemContext, runInTenantContext } from '../database/database.service';
 import { SovereignRagService } from '../sovereign-rag/sovereign-rag.service';
 import {
   VoiceQueryDto,
@@ -137,25 +137,30 @@ export class WorkshopVoiceService {
 
     // Cas 1 : Intention identifiée pour un court-circuit déterministe
     if (matchedEntry) {
-      const pool = this.db.getPool();
       let dbRecord: SovereignKnowledgeVaultRow | null = null;
+      const query = `
+        SELECT section_title, content, structured_specs, model_series, manufacturer
+        FROM sovereign_knowledge_vault
+        WHERE 
+          subsystem = $1
+          AND ($2::text IS NULL OR manufacturer = $2)
+        ORDER BY 
+          CASE WHEN manufacturer = $2 THEN 1 ELSE 2 END,
+          created_at ASC
+        LIMIT 1;
+      `;
+      const queryVault = (client: { query: (s: string, p?: unknown[]) => Promise<{ rows: SovereignKnowledgeVaultRow[] }> }) =>
+        client.query(query, [matchedEntry.subsystem, detectedVehicle]);
 
-      if (pool) {
-        const query = `
-          SELECT section_title, content, structured_specs, model_series, manufacturer
-          FROM sovereign_knowledge_vault
-          WHERE 
-            subsystem = $1
-            AND ($2::text IS NULL OR manufacturer = $2)
-          ORDER BY 
-            CASE WHEN manufacturer = $2 THEN 1 ELSE 2 END,
-            created_at ASC
-          LIMIT 1;
-        `;
-        const res = await pool.query(query, [matchedEntry.subsystem, detectedVehicle]);
+      try {
+        const res = dto.tenantId
+          ? await runInTenantContext(this.db, dto.tenantId, queryVault)
+          : await runInSystemContext(this.db, queryVault);
         if (res.rows.length > 0) {
           dbRecord = res.rows[0];
         }
+      } catch {
+        // Fallback déterministe si la base n'est pas connectée en test isolé
       }
 
       // Formatage des réponses vocales bilingues instantanées

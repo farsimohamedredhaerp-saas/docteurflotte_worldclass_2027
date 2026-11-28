@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException, Logger, Optional } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import {
   SiteWorkSituation,
   CreateSiteWorkSituationDto,
@@ -52,69 +52,73 @@ export class WorkSituationsService {
       throw new BadRequestException('Paramètres de situation de travaux incomplets ou invalides.');
     }
 
-    // Vérifier l'existence du chantier
-    const siteRes = await this.db.query(
-      `SELECT id, name FROM site_workspaces WHERE id = $1 AND tenant_id = $2`,
-      [dto.siteId, tenantId],
-    );
-    if (siteRes.rows.length === 0) {
-      throw new NotFoundException(`Chantier introuvable: ${dto.siteId}`);
-    }
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      // Vérifier l'existence du chantier
+      const siteRes = await client.query(
+        `SELECT id, name FROM site_workspaces WHERE id = $1 AND tenant_id = $2`,
+        [dto.siteId, tenantId],
+      );
+      if (siteRes.rows.length === 0) {
+        throw new NotFoundException(`Chantier introuvable: ${dto.siteId}`);
+      }
 
-    const monthAmountHt = Number(dto.monthWorkAmountHtDzd);
-    const guaranteeRate = dto.withholdingGuaranteeRatePct ?? 5.0; // 5% légal par défaut
-    const guaranteeAmount = Number(((monthAmountHt * guaranteeRate) / 100).toFixed(2));
-    const netAmountHt = Number((monthAmountHt - guaranteeAmount).toFixed(2));
-    const vatRate = dto.vatRatePct ?? 19.0;
-    const vatAmount = Number(((monthAmountHt * vatRate) / 100).toFixed(2));
-    const totalPayableTtc = Number((netAmountHt + vatAmount).toFixed(2));
+      const monthAmountHt = Number(dto.monthWorkAmountHtDzd);
+      const guaranteeRate = dto.withholdingGuaranteeRatePct ?? 5.0; // 5% légal par défaut
+      const guaranteeAmount = Number(((monthAmountHt * guaranteeRate) / 100).toFixed(2));
+      const netAmountHt = Number((monthAmountHt - guaranteeAmount).toFixed(2));
+      const vatRate = dto.vatRatePct ?? 19.0;
+      const vatAmount = Number(((monthAmountHt * vatRate) / 100).toFixed(2));
+      const totalPayableTtc = Number((netAmountHt + vatAmount).toFixed(2));
 
-    // Scellé d'intégrité SHA-256
-    const payload = `${tenantId}:${dto.siteId}:${dto.situationNumber}:${monthAmountHt}:${guaranteeAmount}:${totalPayableTtc}`;
-    const sha256Seal = crypto.createHash('sha256').update(payload).digest('hex');
+      // Scellé d'intégrité SHA-256
+      const payload = `${tenantId}:${dto.siteId}:${dto.situationNumber}:${monthAmountHt}:${guaranteeAmount}:${totalPayableTtc}`;
+      const sha256Seal = crypto.createHash('sha256').update(payload).digest('hex');
 
-    const insertSql = `
-      INSERT INTO site_work_situations (
-        tenant_id, site_id, situation_number, period_start, period_end,
-        month_work_amount_ht_dzd, withholding_guarantee_rate_pct, withholding_guarantee_amount_dzd,
-        net_work_amount_ht_dzd, vat_rate_pct, vat_amount_dzd, total_payable_ttc_dzd,
-        status, client_name, client_nif, vat_tax_point, is_settled, notes, sha256_seal
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'DRAFT', $13, $14, 'ENCAISSEMENT', FALSE, $15, $16)
-      RETURNING *
-    `;
+      const insertSql = `
+        INSERT INTO site_work_situations (
+          tenant_id, site_id, situation_number, period_start, period_end,
+          month_work_amount_ht_dzd, withholding_guarantee_rate_pct, withholding_guarantee_amount_dzd,
+          net_work_amount_ht_dzd, vat_rate_pct, vat_amount_dzd, total_payable_ttc_dzd,
+          status, client_name, client_nif, vat_tax_point, is_settled, notes, sha256_seal
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'DRAFT', $13, $14, 'ENCAISSEMENT', FALSE, $15, $16)
+        RETURNING *
+      `;
 
-    const res = await this.db.query<SituationRow>(insertSql, [
-      tenantId,
-      dto.siteId,
-      dto.situationNumber.trim().toUpperCase(),
-      dto.periodStart,
-      dto.periodEnd,
-      monthAmountHt,
-      guaranteeRate,
-      guaranteeAmount,
-      netAmountHt,
-      vatRate,
-      vatAmount,
-      totalPayableTtc,
-      dto.clientName.trim(),
-      dto.clientNif ? dto.clientNif.trim() : null,
-      dto.notes || null,
-      sha256Seal,
-    ]);
+      const res = await client.query<SituationRow>(insertSql, [
+        tenantId,
+        dto.siteId,
+        dto.situationNumber.trim().toUpperCase(),
+        dto.periodStart,
+        dto.periodEnd,
+        monthAmountHt,
+        guaranteeRate,
+        guaranteeAmount,
+        netAmountHt,
+        vatRate,
+        vatAmount,
+        totalPayableTtc,
+        dto.clientName.trim(),
+        dto.clientNif ? dto.clientNif.trim() : null,
+        dto.notes || null,
+        sha256Seal,
+      ]);
 
-    return this.mapSituationRow(res.rows[0]);
+      return this.mapSituationRow(res.rows[0]);
+    });
   }
 
   /**
    * Approuve la situation de travaux (Validation Maître d'Œuvre / BET)
    */
   async approveSituation(tenantId: string, situationId: string): Promise<SiteWorkSituation> {
-    const res = await this.db.query<SituationRow>(
-      `UPDATE site_work_situations
-       SET status = 'APPROVED', updated_at = NOW()
-       WHERE id = $1 AND tenant_id = $2
-       RETURNING *`,
-      [situationId, tenantId],
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<SituationRow>(
+        `UPDATE site_work_situations
+         SET status = 'APPROVED', updated_at = NOW()
+         WHERE id = $1 AND tenant_id = $2
+         RETURNING *`,
+        [situationId, tenantId],
+      ),
     );
 
     if (res.rows.length === 0) {
@@ -129,69 +133,81 @@ export class WorkSituationsService {
    * Débit 411000 (Net 95%) + Débit 411700 (Garantie 5%) = Crédit 704000 (Travaux HT) + Crédit 445780 (TVA en attente)
    */
   async billSituation(tenantId: string, situationId: string): Promise<SiteWorkSituation> {
-    const sitRes = await this.db.query<SituationRow>(
-      `SELECT * FROM site_work_situations WHERE id = $1 AND tenant_id = $2`,
-      [situationId, tenantId],
-    );
+    const { sit, updatedRow, fiscalDocId } = await runInTenantContext(this.db, tenantId, async (client) => {
+      const sitRes = await client.query<SituationRow>(
+        `SELECT * FROM site_work_situations WHERE id = $1 AND tenant_id = $2`,
+        [situationId, tenantId],
+      );
 
-    if (sitRes.rows.length === 0) {
-      throw new NotFoundException(`Situation de travaux introuvable: ${situationId}`);
-    }
+      if (sitRes.rows.length === 0) {
+        throw new NotFoundException(`Situation de travaux introuvable: ${situationId}`);
+      }
 
-    const sit = sitRes.rows[0];
+      const sit = sitRes.rows[0];
 
-    // Mettre à jour le statut
-    const updateRes = await this.db.query<SituationRow>(
-      `UPDATE site_work_situations
-       SET status = 'BILLED', updated_at = NOW()
-       WHERE id = $1 AND tenant_id = $2
-       RETURNING *`,
-      [situationId, tenantId],
-    );
+      // Mettre à jour le statut
+      const updateRes = await client.query<SituationRow>(
+        `UPDATE site_work_situations
+         SET status = 'BILLED', updated_at = NOW()
+         WHERE id = $1 AND tenant_id = $2
+         RETURNING *`,
+        [situationId, tenantId],
+      );
 
-    // Mettre à jour les revenus du chantier
-    await this.db.query(
-      `UPDATE site_workspaces
-       SET total_revenue_dzd = total_revenue_dzd + $1, updated_at = NOW()
-       WHERE id = $2 AND tenant_id = $3`,
-      [Number(sit.month_work_amount_ht_dzd), sit.site_id, tenantId],
-    );
+      // Mettre à jour les revenus du chantier
+      await client.query(
+        `UPDATE site_workspaces
+         SET total_revenue_dzd = total_revenue_dzd + $1, updated_at = NOW()
+         WHERE id = $2 AND tenant_id = $3`,
+        [Number(sit.month_work_amount_ht_dzd), sit.site_id, tenantId],
+      );
 
-    // Création automatique de la pièce fiscale et écriture comptable si le ledger est disponible
-    if (this.ledgerService) {
-      try {
-        const fiscalDocSql = `
-          INSERT INTO fiscal_documents (
-            tenant_id, document_number, document_type, client_name, client_nif,
-            subtotal_ht, vat_rate, vat_amount, total_ttc, currency, status,
-            vat_tax_point, is_settled, withholding_tax_rate, withholding_tax_amount,
-            sha256_hash, document_date
-          ) VALUES ($1, $2, 'FACTURE_VENTE', $3, $4, $5, $6, $7, $8, 'DZD', 'ISSUED', 'ENCAISSEMENT', FALSE, $9, $10, $11, NOW())
-          RETURNING id
-        `;
-        const docRes = await this.db.query<{ id: string }>(fiscalDocSql, [
-          tenantId,
-          sit.situation_number,
-          sit.client_name,
-          sit.client_nif,
-          sit.month_work_amount_ht_dzd,
-          Number(sit.vat_rate_pct) / 100,
-          sit.vat_amount_dzd,
-          sit.total_payable_ttc_dzd,
-          Number(sit.withholding_guarantee_rate_pct) / 100,
-          sit.withholding_guarantee_amount_dzd,
-          sit.sha256_seal,
-        ]);
-
-        if (docRes.rows.length > 0) {
-          await this.ledgerService.postDocumentToLedger(tenantId, docRes.rows[0].id);
+      let createdFiscalDocId: string | undefined;
+      if (this.ledgerService) {
+        try {
+          const fiscalDocSql = `
+            INSERT INTO fiscal_documents (
+              tenant_id, document_number, document_type, client_name, client_nif,
+              subtotal_ht, vat_rate, vat_amount, total_ttc, currency, status,
+              vat_tax_point, is_settled, withholding_tax_rate, withholding_tax_amount,
+              sha256_hash, document_date
+            ) VALUES ($1, $2, 'FACTURE_VENTE', $3, $4, $5, $6, $7, $8, 'DZD', 'ISSUED', 'ENCAISSEMENT', FALSE, $9, $10, $11, NOW())
+            RETURNING id
+          `;
+          const docRes = await client.query<{ id: string }>(fiscalDocSql, [
+            tenantId,
+            sit.situation_number,
+            sit.client_name,
+            sit.client_nif,
+            sit.month_work_amount_ht_dzd,
+            Number(sit.vat_rate_pct) / 100,
+            sit.vat_amount_dzd,
+            sit.total_payable_ttc_dzd,
+            Number(sit.withholding_guarantee_rate_pct) / 100,
+            sit.withholding_guarantee_amount_dzd,
+            sit.sha256_seal,
+          ]);
+          if (docRes.rows.length > 0) {
+            createdFiscalDocId = docRes.rows[0].id;
+          }
+        } catch (err) {
+          this.logger.warn(`[WorkSituations] Création document fiscal reportée: ${(err as Error).message}`);
         }
+      }
+
+      return { sit, updatedRow: updateRes.rows[0], fiscalDocId: createdFiscalDocId };
+    });
+
+    // Création de l'écriture comptable hors transaction imbriquée
+    if (this.ledgerService && fiscalDocId) {
+      try {
+        await this.ledgerService.postDocumentToLedger(tenantId, fiscalDocId);
       } catch (err) {
         this.logger.warn(`[WorkSituations] Écriture comptable reportée: ${(err as Error).message}`);
       }
     }
 
-    return this.mapSituationRow(updateRes.rows[0]);
+    return this.mapSituationRow(updatedRow);
   }
 
   /**
@@ -200,12 +216,14 @@ export class WorkSituationsService {
   async settleSituation(tenantId: string, situationId: string, settlementDate?: string): Promise<SiteWorkSituation> {
     const sDate = settlementDate ? new Date(settlementDate) : new Date();
 
-    const res = await this.db.query<SituationRow>(
-      `UPDATE site_work_situations
-       SET status = 'PAID', is_settled = TRUE, settlement_date = $1, updated_at = NOW()
-       WHERE id = $2 AND tenant_id = $3
-       RETURNING *`,
-      [sDate, situationId, tenantId],
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<SituationRow>(
+        `UPDATE site_work_situations
+         SET status = 'PAID', is_settled = TRUE, settlement_date = $1, updated_at = NOW()
+         WHERE id = $2 AND tenant_id = $3
+         RETURNING *`,
+        [sDate, situationId, tenantId],
+      ),
     );
 
     if (res.rows.length === 0) {
@@ -228,7 +246,9 @@ export class WorkSituationsService {
     }
     sql += ` ORDER BY period_end DESC, created_at DESC`;
 
-    const res = await this.db.query<SituationRow>(sql, params);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<SituationRow>(sql, params),
+    );
     return res.rows.map((r) => this.mapSituationRow(r));
   }
 

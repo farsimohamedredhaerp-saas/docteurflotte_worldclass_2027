@@ -15,39 +15,53 @@
   --df-bg-base: #F8FAFC;
   --df-bg-canvas: #F8FAFC;
   --df-bg-surface-1: #FFFFFF;
+  --df-bg-surface1: #FFFFFF;
   --df-bg-surface-2: #F1F5F9;
+  --df-bg-surface2: #F1F5F9;
   --df-bg-surface-3: #E2E8F0;
+  --df-bg-surface3: #E2E8F0;
   --df-bg-card: #FFFFFF;
   --df-bg-glass: #FFFFFF;
   --df-bg-glass-elevated: #FFFFFF;
+  --df-bg-surface: #FFFFFF;
 
   /* Bordures Hairline Franches 1px solid */
   --df-border-subtle: #E2E8F0;
   --df-border-hairline: #E2E8F0;
   --df-border-medium: #CBD5E1;
+  --df-border-highlight: rgba(255, 255, 255, 0.80);
   --df-border-focus: #1D4ED8;
   --df-border-glow: #1D4ED8;
   --df-border-card-top: #E2E8F0;
 
   /* Typographie & Lisibilité Haute Densité (Contraste WCAG 2.2 AA+ >= 4.5:1) */
   --df-text-main: #0F172A;
+  --df-text-primary: #0F172A;
   --df-text-secondary: #334155;
-  --df-text-muted: #55637A;
-  --df-text-faint: #CBD5E1;
+  --df-text-muted: #475569;
+  --df-text-faint: #94A3B8;
   --df-text-on-accent: #FFFFFF;
+  --df-text-on-brand: #FFFFFF;
 
   /* Accents de marque (Cobalt Technique) */
+  --df-brand-primary: #1D4ED8;
+  --df-brand-primary-hover: #1E40AF;
+  --df-brand-glow: rgba(29, 78, 216, 0.12);
   --df-accent-blue: #1D4ED8;
   --df-accent-blue-hover: #1E40AF;
   --df-accent-blue-subtle: #EFF6FF;
   --df-accent-cyan: #0284C7;
   --df-accent-cyan-subtle: #EFF6FF;
+  --df-telemetry-cyan: #0284C7;
+  --df-telemetry-cyan-subtle: rgba(2, 132, 199, 0.08);
   --df-gradient-primary: #1D4ED8;
   --df-gradient-card: transparent;
   --df-gradient-telemetry: #059669;
 
   /* Statuts Télématiques Sémantiques Normés (Thème Clair) */
+  --df-status-nominal: #059669;
   --df-status-ok: #059669;
+  --df-status-nominal-bg: #ECFDF5;
   --df-status-ok-bg: #ECFDF5;
   --df-status-ok-text: #065F46;
   --df-status-ok-border: #A7F3D0;
@@ -57,15 +71,22 @@
   --df-status-warning-text: #92400E;
   --df-status-warning-border: #FDE68A;
 
+  --df-status-critical: #B91C1C;
   --df-status-danger: #B91C1C;
+  --df-status-critical-bg: #FEF2F2;
   --df-status-danger-bg: #FEF2F2;
+  --df-status-critical-text: #991B1B;
   --df-status-danger-text: #991B1B;
+  --df-status-critical-border: #FECACA;
   --df-status-danger-border: #FECACA;
 
   --df-status-info: #1D4ED8;
   --df-status-info-bg: #EFF6FF;
   --df-status-info-text: #1E40AF;
   --df-status-info-border: #BFDBFE;
+
+  --df-status-neutral: #64748B;
+  --df-status-neutral-bg: #F1F5F9;
 
   /* Télémétrie en temps réel (États IoT / Traccar) */
   --df-telemetry-live: #059669;
@@ -170,11 +191,14 @@
 html.dark,
 [data-theme="dark"] {
   color-scheme: dark;
-  --df-bg-base: #090D16;
-  --df-bg-canvas: #090D16;
+  --df-bg-base: #0B0F17;
+  --df-bg-canvas: #0B0F17;
   --df-bg-surface-1: #111827;
+  --df-bg-surface1: #111827;
   --df-bg-surface-2: #161F30;
-  --df-bg-surface-3: #1F2937;
+  --df-bg-surface2: #161F30;
+  --df-bg-surface-3: #1E293B;
+  --df-bg-surface3: #1E293B;
   --df-bg-card: #111827;
   --df-bg-glass: #111827;
   --df-bg-glass-elevated: #111827;
@@ -188,29 +212,38 @@ html.dark,
   --df-error-text: #F87171;
   --df-error-border: rgba(239, 68, 68, 0.35);
 
-  --df-border-subtle: #1F2937;
-  --df-border-hairline: #1F2937;
-  --df-border-medium: #374151;
+  --df-border-subtle: #1E293B;
+  --df-border-hairline: rgba(255, 255, 255, 0.08);
+  --df-border-medium: #334155;
   --df-border-focus: #3B82F6;
   --df-border-glow: #3B82F6;
-  --df-border-card-top: #1F2937;
+  --df-border-card-top: #1E293B;
 
   --df-text-main: #F8FAFC;
-  --df-text-secondary: #94A3B8;
-  --df-text-muted: #8392A8;
-  --df-text-faint: #475569;
+  --df-text-primary: #F8FAFC;
+  --df-text-secondary: #CBD5E1;
+  --df-text-muted: #94A3B8;
+  --df-text-faint: #64748B;
   --df-text-on-accent: #FFFFFF;
+  --df-text-on-brand: #FFFFFF;
 
+  --df-brand-primary: #3B82F6;
+  --df-brand-primary-hover: #60A5FA;
+  --df-brand-glow: rgba(59, 130, 246, 0.22);
   --df-accent-blue: #3B82F6;
   --df-accent-blue-hover: #60A5FA;
   --df-accent-blue-subtle: rgba(59, 130, 246, 0.14);
   --df-accent-cyan: #38BDF8;
   --df-accent-cyan-subtle: rgba(56, 189, 248, 0.14);
+  --df-telemetry-cyan: #38BDF8;
+  --df-telemetry-cyan-subtle: rgba(56, 189, 248, 0.14);
   --df-gradient-primary: #3B82F6;
   --df-gradient-card: transparent;
   --df-gradient-telemetry: #10B981;
 
+  --df-status-nominal: #10B981;
   --df-status-ok: #10B981;
+  --df-status-nominal-bg: rgba(16, 185, 129, 0.12);
   --df-status-ok-bg: rgba(16, 185, 129, 0.12);
   --df-status-ok-text: #34D399;
   --df-status-ok-border: rgba(16, 185, 129, 0.3);
@@ -220,15 +253,22 @@ html.dark,
   --df-status-warning-text: #FBBF24;
   --df-status-warning-border: rgba(245, 158, 11, 0.3);
 
+  --df-status-critical: #EF4444;
   --df-status-danger: #EF4444;
+  --df-status-critical-bg: rgba(239, 68, 68, 0.12);
   --df-status-danger-bg: rgba(239, 68, 68, 0.12);
+  --df-status-critical-text: #F87171;
   --df-status-danger-text: #F87171;
+  --df-status-critical-border: rgba(239, 68, 68, 0.3);
   --df-status-danger-border: rgba(239, 68, 68, 0.3);
 
   --df-status-info: #3B82F6;
   --df-status-info-bg: rgba(59, 130, 246, 0.12);
   --df-status-info-text: #60A5FA;
   --df-status-info-border: rgba(59, 130, 246, 0.3);
+
+  --df-status-neutral: #64748B;
+  --df-status-neutral-bg: rgba(100, 116, 139, 0.10);
 
   --df-telemetry-live: #10B981;
   --df-telemetry-motion: #2563EB;

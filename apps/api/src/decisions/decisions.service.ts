@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
@@ -18,10 +19,47 @@ import {
   DecisionRecommendation,
   DecisionStatus,
   DismissDecisionDto,
+  UserRole,
   WorkOrderPriority,
   WorkOrderStatus,
   resolveCountryPack,
 } from '@docteurflotte/contracts';
+
+export interface DecisionActor {
+  userId?: string;
+  email?: string;
+  role?: string;
+}
+
+export enum EvidenceLevel {
+  P1_LEGAL_OFFICIAL = 'P1_LEGAL_OFFICIAL',           // Texte JORADP, Arrêté ENACTA, Barème DGI
+  P2_DETERMINISTIC_PROOF = 'P2_DETERMINISTIC_PROOF', // Calcul mathématique reproductible signé SHA-256
+  P3_FIELD_DOCUMENT = 'P3_FIELD_DOCUMENT',           // Photo DVIR horodatée, bon Naftal scanné
+  P4_MANUAL_ENTRY = 'P4_MANUAL_ENTRY',               // Saisie manuelle non vérifiée
+  P5_HEURISTIC_AI = 'P5_HEURISTIC_AI',               // Heuristique, score RUL, prédiction
+}
+
+export enum CoerciveActionType {
+  SALARY_WITHHOLDING = 'SALARY_WITHHOLDING',                                     // Retenue financière sur bulletin
+  VEHICLE_ADMINISTRATIVE_IMMOBILIZATION = 'VEHICLE_ADMINISTRATIVE_IMMOBILIZATION', // Retrait dispatch / mise à pied du véhicule
+  DISCIPLINARY_SUMMONS = 'DISCIPLINARY_SUMMONS',                                 // Convocation formelle en commission de discipline
+  LEGAL_FINE_TRANSFER = 'LEGAL_FINE_TRANSFER',                                   // Imputation légale d'amende au chauffeur
+}
+
+export enum OperationalFaultType {
+  FALSE_CRITICAL_IMMOBILIZATION = 'FALSE_CRITICAL_IMMOBILIZATION',               // Arrêt infondé réfuté par contre-expertise atelier
+  UNJUSTIFIED_FINANCIAL_RETENTION = 'UNJUSTIFIED_FINANCIAL_RETENTION',           // Retenue pécuniaire annulée après justificatif régulier
+  UNFOUNDED_FRAUD_ACCUSATION = 'UNFOUNDED_FRAUD_ACCUSATION',                     // Alerte vol/siphonnage réfutée (capteur décalibré)
+  PREVENTABLE_BREAKDOWN_MISSED = 'PREVENTABLE_BREAKDOWN_MISSED',                 // Panne sur organe ignoré ou alerte rejetée à tort
+}
+
+export class CoerciveActionForbiddenException extends BadRequestException {
+  constructor(levels: EvidenceLevel[], reason?: string) {
+    super(
+      `[INVARIANT VIOLATION] Action coercitive interdite. Preuves fournies: [${levels.join(', ')}]. ${reason || 'Une action coercitive (sanction, immobilisation, retenue) exige impérativement une preuve P1 (légale) ou la combinaison simultanée P2 (calcul physique déterministe signé) + P3 (constat matériel terrain).'}`
+    );
+  }
+}
 
 interface DecisionDatabaseRow {
   id: string;
@@ -43,6 +81,14 @@ interface DecisionDatabaseRow {
   status: string;
   resolved_work_order_id?: string;
   data_origin?: string;
+  requested_by_user_id?: string | null;
+  requested_by_email?: string | null;
+  approved_by_user_id?: string | null;
+  approved_by_email?: string | null;
+  approved_at?: string | null;
+  executed_by_user_id?: string | null;
+  executed_by_email?: string | null;
+  executed_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -53,7 +99,7 @@ export class DecisionsService {
 
   constructor(private readonly db: DatabaseService) {}
 
-  async evaluateTenantDecisions(tenantId: string): Promise<DecisionRecommendation[]> {
+  async evaluateTenantDecisions(tenantId: string, actor?: DecisionActor): Promise<DecisionRecommendation[]> {
     return this.db.withTenantContext(tenantId, async (client) => {
       const settingsRes = await client.query(
         `SELECT economic_rates, currency FROM tenant_settings WHERE tenant_id = $1`,
@@ -97,29 +143,58 @@ export class DecisionsService {
           );
 
           if (existingRes.rows.length === 0) {
-            await client.query(
-              `INSERT INTO decision_recommendations (
-                 tenant_id, asset_id, rule_id, rule_version, urgency,
-                 title, description, estimated_action_cost, cost_inaction_risk,
-                 net_expected_savings, confidence_score, explanation_dossier, status, data_origin
-               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-              [
-                tenantId,
-                asset.id,
-                recommendation.ruleId,
-                recommendation.ruleVersion,
-                recommendation.urgency,
-                recommendation.title,
-                recommendation.description,
-                recommendation.estimatedActionCost,
-                recommendation.costInactionRisk,
-                recommendation.netExpectedSavings,
-                recommendation.confidenceScore,
-                JSON.stringify(recommendation.explanationDossier),
-                DecisionStatus.PENDING,
-                assetRow.data_origin || 'ESTIMATED',
-              ],
-            );
+            if (actor?.userId || actor?.email) {
+              await client.query(
+                `INSERT INTO decision_recommendations (
+                   tenant_id, asset_id, rule_id, rule_version, urgency,
+                   title, description, estimated_action_cost, cost_inaction_risk,
+                   net_expected_savings, confidence_score, explanation_dossier, status, data_origin,
+                   requested_by_user_id, requested_by_email
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+                [
+                  tenantId,
+                  asset.id,
+                  recommendation.ruleId,
+                  recommendation.ruleVersion,
+                  recommendation.urgency,
+                  recommendation.title,
+                  recommendation.description,
+                  recommendation.estimatedActionCost,
+                  recommendation.costInactionRisk,
+                  recommendation.netExpectedSavings,
+                  recommendation.confidenceScore,
+                  JSON.stringify(recommendation.explanationDossier),
+                  DecisionStatus.PENDING,
+                  assetRow.data_origin || 'ESTIMATED',
+                  actor.userId || null,
+                  actor.email || null,
+                ],
+              );
+            } else {
+              await client.query(
+                `INSERT INTO decision_recommendations (
+                   tenant_id, asset_id, rule_id, rule_version, urgency,
+                   title, description, estimated_action_cost, cost_inaction_risk,
+                   net_expected_savings, confidence_score, explanation_dossier, status, data_origin
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+                [
+                  tenantId,
+                  asset.id,
+                  recommendation.ruleId,
+                  recommendation.ruleVersion,
+                  recommendation.urgency,
+                  recommendation.title,
+                  recommendation.description,
+                  recommendation.estimatedActionCost,
+                  recommendation.costInactionRisk,
+                  recommendation.netExpectedSavings,
+                  recommendation.confidenceScore,
+                  JSON.stringify(recommendation.explanationDossier),
+                  DecisionStatus.PENDING,
+                  assetRow.data_origin || 'ESTIMATED',
+                ],
+              );
+            }
 
             this.logger.log(
               `[Décisionnel] Arbitrage ${recommendation.ruleId} émis pour l'actif ${asset.code}`,
@@ -169,6 +244,7 @@ export class DecisionsService {
     tenantId: string,
     decisionId: string,
     dto: ApproveDecisionDto = {},
+    actor?: DecisionActor,
   ): Promise<{ decision: DecisionRecommendation; workOrderId: string }> {
     return this.db.withTenantContext(tenantId, async (client) => {
       const decRes = await client.query(
@@ -188,6 +264,67 @@ export class DecisionsService {
         throw new BadRequestException(
           `Cette décision a déjà été traitée (Statut : ${dec.status}).`,
         );
+      }
+
+      const dossier = (dec.explanation_dossier || {}) as Record<string, unknown>;
+      const ruleIdUpper = String(dec.rule_id || '').toUpperCase();
+      const coerciveAction =
+        (dossier.coerciveActionType as CoerciveActionType | undefined) ||
+        (/IMMOBILIZ/.test(ruleIdUpper)
+          ? CoerciveActionType.VEHICLE_ADMINISTRATIVE_IMMOBILIZATION
+          : /SALARY|RETENTION/.test(ruleIdUpper)
+            ? CoerciveActionType.SALARY_WITHHOLDING
+            : /FINE_TRANSFER/.test(ruleIdUpper)
+              ? CoerciveActionType.LEGAL_FINE_TRANSFER
+              : /SANCTION|DISCIPLINARY/.test(ruleIdUpper)
+                ? CoerciveActionType.DISCIPLINARY_SUMMONS
+                : undefined);
+
+      if (coerciveAction) {
+        const evidenceLevels = Array.isArray(dossier.evidenceLevels)
+          ? (dossier.evidenceLevels as EvidenceLevel[])
+          : [];
+        this.assertCoerciveActionPermitted(coerciveAction, evidenceLevels, `Décision ${decisionId}`);
+      }
+
+      if (actor && (actor.userId || actor.email)) {
+        const sameRequesterById =
+          Boolean(actor.userId && dec.requested_by_user_id && actor.userId === dec.requested_by_user_id);
+        const sameRequesterByEmail =
+          Boolean(
+            actor.email &&
+            dec.requested_by_email &&
+            actor.email.trim().toLowerCase() === String(dec.requested_by_email).trim().toLowerCase(),
+          );
+        const isRequesterSameAsApprover = sameRequesterById || sameRequesterByEmail;
+        if (isRequesterSameAsApprover && actor.role !== UserRole.TENANT_ADMIN && actor.role !== UserRole.PLATFORM_ADMIN) {
+          throw new ForbiddenException(
+            'Séparation des tâches (SoD) : le demandeur ne peut pas approuver sa propre recommandation décisionnelle.',
+          );
+        }
+        if (isRequesterSameAsApprover && (actor.role === UserRole.TENANT_ADMIN || actor.role === UserRole.PLATFORM_ADMIN)) {
+          // Dans un tenant multi-administrateurs/gestionnaires, interdire l'auto-approbation d'une demande critique
+          try {
+            await client.query('SAVEPOINT sp_other_approvers');
+            const otherApproversRes = await client.query<{ count: string }>(
+              `SELECT COUNT(*)::text AS count FROM users
+               WHERE tenant_id = $1 AND is_active = TRUE
+                 AND role IN ('TENANT_ADMIN', 'FLEET_MANAGER', 'MAINTENANCE_SUPERVISOR')
+                 AND ($2::uuid IS NULL OR id <> $2::uuid)`,
+              [tenantId, actor.userId || null],
+            );
+            await client.query('RELEASE SAVEPOINT sp_other_approvers');
+            const otherCount = Number(otherApproversRes.rows[0]?.count || 0);
+            if (otherCount > 0 && (dec.urgency === 'danger' || Number(dec.estimated_action_cost) > 0)) {
+              throw new ForbiddenException(
+                'Séparation des tâches (SoD) : un autre approbateur habilité existe dans l’organisation ; l’auto-approbation est bloquée.',
+              );
+            }
+          } catch (err) {
+            if (err instanceof ForbiddenException) throw err;
+            await client.query('ROLLBACK TO SAVEPOINT sp_other_approvers').catch(() => null);
+          }
+        }
       }
 
       const targetBudget = dto.customBudget || Number(dec.estimated_action_cost);
@@ -214,16 +351,38 @@ export class DecisionsService {
 
       const workOrderId = woRes.rows[0].id;
 
-      const updatedDecRes = await client.query(
-        `UPDATE decision_recommendations
-         SET status = $1, resolved_work_order_id = $2, updated_at = NOW()
-         WHERE id = $3 AND tenant_id = $4
-         RETURNING *`,
-        [DecisionStatus.APPROVED, workOrderId, decisionId, tenantId],
-      );
+      const updatedDecRes =
+        actor && (actor.userId || actor.email)
+          ? await client.query(
+              `UPDATE decision_recommendations
+               SET status = $1,
+                   resolved_work_order_id = $2,
+                   approved_by_user_id = $3,
+                   approved_by_email = $4,
+                   approved_at = NOW(),
+                   updated_at = NOW()
+               WHERE id = $5 AND tenant_id = $6
+               RETURNING *`,
+              [
+                DecisionStatus.APPROVED,
+                workOrderId,
+                actor.userId || null,
+                actor.email || null,
+                decisionId,
+                tenantId,
+              ],
+            )
+          : await client.query(
+              `UPDATE decision_recommendations
+               SET status = $1, resolved_work_order_id = $2, updated_at = NOW()
+               WHERE id = $3 AND tenant_id = $4
+               RETURNING *`,
+              [DecisionStatus.APPROVED, workOrderId, decisionId, tenantId],
+            );
 
       // Enregistrement de l'événement dans le Data Plane Ledger (business_event)
       try {
+        await client.query('SAVEPOINT sp_business_event');
         const payload = {
           decisionId,
           workOrderId,
@@ -233,6 +392,8 @@ export class DecisionsService {
           estimatedActionCost: Number(dec.estimated_action_cost),
           costInactionRisk: Number(dec.cost_inaction_risk),
           netExpectedSavings: Number(dec.net_expected_savings),
+          requestedBy: dec.requested_by_email || null,
+          approvedBy: actor?.email || null,
         };
         const sourceEventHash = sha256Hex(canonicalJson(payload));
         await client.query(
@@ -252,7 +413,9 @@ export class DecisionsService {
             JSON.stringify(payload),
           ],
         );
+        await client.query('RELEASE SAVEPOINT sp_business_event');
       } catch {
+        await client.query('ROLLBACK TO SAVEPOINT sp_business_event').catch(() => null);
         // Enregistrement tolérant si schéma business_event en cours d'initialisation
       }
 
@@ -272,6 +435,7 @@ export class DecisionsService {
     tenantId: string,
     decisionId: string,
     dto: DismissDecisionDto,
+    actor?: DecisionActor,
   ): Promise<DecisionRecommendation> {
     return this.db.withTenantContext(tenantId, async (client) => {
       const decRes = await client.query(
@@ -290,16 +454,38 @@ export class DecisionsService {
       const updatedDossier = {
         ...dec.explanation_dossier,
         dismissalReason: dto.reason,
+        dismissedBy: actor?.email || undefined,
         dismissedAt: new Date().toISOString(),
       };
 
-      const res = await client.query(
-        `UPDATE decision_recommendations
-         SET status = $1, explanation_dossier = $2, updated_at = NOW()
-         WHERE id = $3 AND tenant_id = $4
-         RETURNING *`,
-        [DecisionStatus.DISMISSED, JSON.stringify(updatedDossier), decisionId, tenantId],
-      );
+      const res =
+        actor && (actor.userId || actor.email)
+          ? await client.query(
+              `UPDATE decision_recommendations
+               SET status = $1,
+                   explanation_dossier = $2,
+                   approved_by_user_id = $3,
+                   approved_by_email = $4,
+                   approved_at = NOW(),
+                   updated_at = NOW()
+               WHERE id = $5 AND tenant_id = $6
+               RETURNING *`,
+              [
+                DecisionStatus.DISMISSED,
+                JSON.stringify(updatedDossier),
+                actor.userId || null,
+                actor.email || null,
+                decisionId,
+                tenantId,
+              ],
+            )
+          : await client.query(
+              `UPDATE decision_recommendations
+               SET status = $1, explanation_dossier = $2, updated_at = NOW()
+               WHERE id = $3 AND tenant_id = $4
+               RETURNING *`,
+              [DecisionStatus.DISMISSED, JSON.stringify(updatedDossier), decisionId, tenantId],
+            );
 
       return this.mapDecision({
         ...res.rows[0],
@@ -437,6 +623,94 @@ export class DecisionsService {
       dataOrigin: row.data_origin || 'PRODUCTION',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+    };
+  }
+
+  /**
+   * RÈGLE D'OR INVIOLABLE AGENTS.md :
+   * Une action coercitive (sanction, retenue, immobilisation) exige :
+   * 1. Soit au moins une preuve P1 (texte de loi officiel JORADP, arrêté ENACTA, règle fiscale DGI).
+   * 2. Soit au moins une preuve P2 (calcul physique déterministe signé SHA-256) COMBINÉE avec une preuve P3 (constat matériel terrain / photo / bon scanné).
+   * Tout faisceau ne contenant que P4 (déclaratif), P5 (heuristique/IA) ou P2 seul sans P3 est rejeté catégoriquement.
+   */
+  assertCoerciveActionPermitted(
+    actionType: CoerciveActionType,
+    evidenceLevels: EvidenceLevel[],
+    context?: string,
+  ): void {
+    if (!evidenceLevels || evidenceLevels.length === 0) {
+      throw new CoerciveActionForbiddenException([], `Aucune preuve fournie pour ${actionType}. ${context || ''}`);
+    }
+
+    const hasP1 = evidenceLevels.includes(EvidenceLevel.P1_LEGAL_OFFICIAL);
+    const hasP2 = evidenceLevels.includes(EvidenceLevel.P2_DETERMINISTIC_PROOF);
+    const hasP3 = evidenceLevels.includes(EvidenceLevel.P3_FIELD_DOCUMENT);
+
+    if (hasP1) {
+      return; // Autorisé par autorité légale
+    }
+
+    if (hasP2 && hasP3) {
+      return; // Autorisé par calcul déterministe scellé + corroboration matérielle terrain
+    }
+
+    // Dans tous les autres cas (P4 seul, P5 seul, P4+P5, ou P2 seul sans constat P3) : FORBIDDEN
+    throw new CoerciveActionForbiddenException(
+      evidenceLevels,
+      `Action ${actionType} bloquée : faisceau insuffisant. ${context || ''}`,
+    );
+  }
+
+  /**
+   * Calcule le TDOE (Taux de Décisions Opposables Exécutées sans Faute Opérationnelle)
+   * Formule anti-gaming officielle :
+   * TDOE = (décisions_actionnées / décisions_émises_par_règles_actives) * (1 - fautes_opérationnelles / décisions_actionnées)
+   */
+  calculateTdoe(
+    emittedByActiveRulesCount: number,
+    actionedCount: number,
+    operationalFaultCount: number,
+  ): {
+    tdoeRatio: number;
+    actionRate: number;
+    faultRate: number;
+    emittedCount: number;
+    actionedCount: number;
+    operationalFaultCount: number;
+    isTargetAchieved: boolean;
+    isCriticalBreach: boolean;
+  } {
+    if (emittedByActiveRulesCount <= 0) {
+      return {
+        tdoeRatio: 0,
+        actionRate: 0,
+        faultRate: 0,
+        emittedCount: 0,
+        actionedCount: 0,
+        operationalFaultCount: 0,
+        isTargetAchieved: false,
+        isCriticalBreach: false,
+      };
+    }
+
+    const actionRate = Math.min(1.0, Math.max(0.0, actionedCount / emittedByActiveRulesCount));
+    const faultRate = actionedCount > 0
+      ? Math.min(1.0, Math.max(0.0, operationalFaultCount / actionedCount))
+      : 0;
+
+    const tdoeRatio = Math.round(actionRate * (1.0 - faultRate) * 1000) / 1000;
+    const isTargetAchieved = tdoeRatio >= 0.75; // Cible pilote 1 : >= 75%
+    const isCriticalBreach = tdoeRatio < 0.50 && emittedByActiveRulesCount >= 10; // Alerte rouge critique si < 50%
+
+    return {
+      tdoeRatio,
+      actionRate: Math.round(actionRate * 1000) / 1000,
+      faultRate: Math.round(faultRate * 1000) / 1000,
+      emittedCount: emittedByActiveRulesCount,
+      actionedCount,
+      operationalFaultCount,
+      isTargetAchieved,
+      isCriticalBreach,
     };
   }
 }

@@ -5,6 +5,12 @@ import Link from 'next/link';
 import { UserRole } from '@docteurflotte/contracts';
 import { NavbarSession } from '../../lib/api-auth';
 import { useI18n } from '../../lib/i18n';
+import { useDemoMode } from '../../context/DemoModeContext';
+import {
+  buildNavVisibilityContext,
+  canAccessNavCategory,
+  canAccessNavHref,
+} from './navigationVisibility';
 import {
   IconTruck,
   IconWrench,
@@ -37,6 +43,7 @@ const MOBILE_CATEGORIES: MobileCategory[] = [
     label: 'Parc & Actifs',
     icon: <IconTruck size={16} strokeWidth={1.75} />,
     items: [
+      { title: 'Tableau de Bord Exécutif', href: '/dashboard', badge: 'PILOTAGE' },
       { title: 'Inventaire des Actifs', href: '/assets', badge: 'ACTIF' },
       { title: 'Chantiers & Engins BTP', href: '/chantiers', badge: 'BTP & ENGINS' },
       { title: 'Agriculture Saharienne & Forages', href: '/agriculture', badge: 'AGRI SAHARA' },
@@ -99,6 +106,7 @@ const MOBILE_CATEGORIES: MobileCategory[] = [
     icon: <IconSlidersHorizontal size={16} strokeWidth={1.75} />,
     items: [
       { title: 'Configuration Tenant', href: '/settings', badge: 'ZÉRO HARDCODE' },
+      { title: 'Équipe & Rôles', href: '/settings/users', badge: 'RBAC' },
       { title: 'Données & Purge Démo', href: '/settings', badge: 'SOUVERAINETÉ' },
       { title: 'Assistant d’Onboarding', href: '/setup' },
     ],
@@ -122,6 +130,7 @@ const MOBILE_CATEGORIES: MobileCategory[] = [
 ];
 
 const MOBILE_ITEM_KEYS: Record<string, string> = {
+  'Tableau de Bord Exécutif': 'navigation.items.dashboard',
   'Inventaire des Actifs': 'navigation.items.assetsInventory',
   'Chantiers & Engins BTP': 'navigation.items.chantiers',
   'Agriculture Saharienne & Forages': 'navigation.items.agriculture',
@@ -155,6 +164,7 @@ const MOBILE_ITEM_KEYS: Record<string, string> = {
   'Écarts Budgétaires': 'navigation.items.budgetVariances',
   'Coût du Risque d’Inaction': 'navigation.items.inactionRisk',
   'Configuration Tenant': 'navigation.items.tenantConfig',
+  'Équipe & Rôles': 'navigation.items.teamUsers',
   'Données & Purge Démo': 'navigation.items.demoPurge',
   'Assistant d’Onboarding': 'navigation.items.onboardingWizard',
   'Console SuperAdmin': 'navigation.items.superadminConsole',
@@ -169,10 +179,19 @@ const MOBILE_ITEM_KEYS: Record<string, string> = {
 
 export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerProps) {
   const { t, isRtl } = useI18n();
+  const { isDemoMode } = useDemoMode();
   const [expandedId, setExpandedId] = useState<string | null>('assets');
 
-  const isAdmin =
-    session?.user?.role === UserRole.PLATFORM_ADMIN || session?.user?.role === UserRole.TENANT_ADMIN;
+  const visibilityCtx = buildNavVisibilityContext(session, isDemoMode);
+  const visibleCategories = MOBILE_CATEGORIES.map((cat) => ({
+    ...cat,
+    items: cat.items.filter((item) => canAccessNavHref(item.href, visibilityCtx)),
+  })).filter(
+    (cat) =>
+      (!cat.requiresAdmin || session?.user?.role === UserRole.PLATFORM_ADMIN) &&
+      canAccessNavCategory(cat.id, visibilityCtx) &&
+      cat.items.length > 0,
+  );
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -282,8 +301,28 @@ export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerPro
           </button>
         </div>
 
-        {/* ACCÈS RAPIDE COCKPIT */}
-        <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid var(--df-border-subtle)' }}>
+        {/* ACCÈS RAPIDE DASHBOARD & COCKPIT */}
+        <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid var(--df-border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          <Link
+            href="/dashboard"
+            onClick={onClose}
+            style={{
+              textDecoration: 'none',
+              background: 'var(--df-accent-blue-subtle)',
+              border: '1px solid var(--df-border-focus)',
+              color: 'var(--df-accent-blue)',
+              padding: '0.5rem 0.75rem',
+              borderRadius: 'var(--df-radius-sm)',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.5rem',
+            }}
+          >
+            <span>{t('navigation.items.dashboard')}</span>
+          </Link>
           <Link
             href="/live-cockpit"
             onClick={onClose}
@@ -309,8 +348,7 @@ export function MobileNavDrawer({ isOpen, onClose, session }: MobileNavDrawerPro
 
         {/* ACCORDION DE CATÉGORIES */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '0.75rem 1rem' }}>
-          {MOBILE_CATEGORIES.map((cat) => {
-            if (cat.requiresAdmin && !isAdmin) return null;
+          {visibleCategories.map((cat) => {
             const isExpanded = expandedId === cat.id;
             const catKey = cat.id === 'control-plane' ? 'controlPlane' : cat.id;
             const catLabel = t(`navigation.categories.${catKey}.label`);

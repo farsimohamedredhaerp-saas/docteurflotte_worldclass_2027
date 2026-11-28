@@ -174,133 +174,40 @@ export class FleetIntelligenceClient {
   }
 
   /**
-   * Étape 1 : Récupération du résumé Éco-Conduite & Gaspillage Naftal
+   * Étape 1 : Récupération du résumé réel Éco-Conduite & Gaspillage Naftal (zéro donnée démo)
    */
-  static async getEcoDrivingSummary(token?: string, isDemo = false): Promise<FleetEcoSummary> {
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+  static async getEcoDrivingSummary(token?: string): Promise<FleetEcoSummary> {
+    if (token) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/v1/eco-driving/summary`, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+        });
 
-      const res = await fetch(`${API_BASE_URL}/api/v1/eco-driving/summary`, {
-        method: 'GET',
-        headers,
-      });
-
-      if (res.ok) {
-        return await res.json();
+        if (res.ok) {
+          return await res.json();
+        }
+      } catch {
+        // Repli neutre à zéro ci-dessous (aucune donnée fictive)
       }
-    } catch {
-      // Repli simulateur local déterministe
     }
 
-    if (!isDemo) {
-      return {
-        tenantId: '',
-        period: 'MONTH',
-        totalFleetDistanceKm: 0,
-        totalIdlingHours: 0,
-        totalWastedFuelLiters: 0,
-        totalFinancialLossDzd: 0,
-        averageFleetScore: 0,
-        potentialSavingsDzd: 0,
-        activeFuelPriceDzd: 0,
-        fuelPriceReference: 'Aucune donnée télématique',
-        topDrivers: [],
-        bottomDrivers: [],
-      };
-    }
-
-    const fallbackPrice = Number(process.env.NEXT_PUBLIC_DEFAULT_DIESEL_PRICE_DZD) || 0;
     return {
-      tenantId: 'tenant-demo',
+      tenantId: '',
       period: 'MONTH',
-      totalFleetDistanceKm: 14560,
-      totalIdlingHours: 34.9,
-      totalWastedFuelLiters: 83.8,
-      totalFinancialLossDzd: Math.round(83.8 * fallbackPrice),
-      averageFleetScore: 81,
-      potentialSavingsDzd: Math.round(83.8 * fallbackPrice * 0.75),
-      activeFuelPriceDzd: fallbackPrice,
-      fuelPriceReference:
-        fallbackPrice > 0
-          ? 'Configuration environnementale'
-          : 'Tarif non configuré (Moteur fiscal requis)',
-      topDrivers: [
-        {
-          driverId: 'drv-01',
-          driverName: 'Mourad Belkacem',
-          tenantId: 'tenant-demo',
-          score100: 94,
-          level: DrivingSeverityLevel.EXCELLENT,
-          totalDistanceKm: 3450,
-          totalOperatingHours: 68,
-          idlingHours: 3.5,
-          idlingFuelLiters: 8.4,
-          idlingCostDzd: Math.round(8.4 * fallbackPrice),
-          harshAccelCount: 2,
-          harshBrakeCount: 1,
-          harshCornerCount: 0,
-          overspeedMinutes: 4,
-          suggestedEcoBonusDzd: 15000,
-          co2ExcessKg: 22.1,
-        },
-        {
-          driverId: 'drv-02',
-          driverName: 'Karim Ziani',
-          tenantId: 'tenant-demo',
-          score100: 88,
-          level: DrivingSeverityLevel.GOOD,
-          totalDistanceKm: 4120,
-          totalOperatingHours: 82,
-          idlingHours: 5.2,
-          idlingFuelLiters: 12.5,
-          idlingCostDzd: Math.round(12.5 * fallbackPrice),
-          harshAccelCount: 5,
-          harshBrakeCount: 3,
-          harshCornerCount: 2,
-          overspeedMinutes: 12,
-          suggestedEcoBonusDzd: 8000,
-          co2ExcessKg: 33.0,
-        },
-      ],
-      bottomDrivers: [
-        {
-          driverId: 'drv-03',
-          driverName: 'Sofiane Feghouli',
-          tenantId: 'tenant-demo',
-          score100: 72,
-          level: DrivingSeverityLevel.MODERATE,
-          totalDistanceKm: 2890,
-          totalOperatingHours: 59,
-          idlingHours: 9.8,
-          idlingFuelLiters: 23.5,
-          idlingCostDzd: Math.round(23.5 * fallbackPrice),
-          harshAccelCount: 14,
-          harshBrakeCount: 11,
-          harshCornerCount: 6,
-          overspeedMinutes: 28,
-          suggestedEcoBonusDzd: 0,
-          co2ExcessKg: 62.0,
-        },
-        {
-          driverId: 'drv-04',
-          driverName: 'Rachid Ghezzal',
-          tenantId: 'tenant-demo',
-          score100: 54,
-          level: DrivingSeverityLevel.RISKY,
-          totalDistanceKm: 3100,
-          totalOperatingHours: 64,
-          idlingHours: 16.4,
-          idlingFuelLiters: 39.4,
-          idlingCostDzd: Math.round(39.4 * fallbackPrice),
-          harshAccelCount: 26,
-          harshBrakeCount: 22,
-          harshCornerCount: 11,
-          overspeedMinutes: 52,
-          suggestedEcoBonusDzd: 0,
-          co2ExcessKg: 104.0,
-        },
-      ],
+      totalFleetDistanceKm: 0,
+      totalIdlingHours: 0,
+      totalWastedFuelLiters: 0,
+      totalFinancialLossDzd: 0,
+      averageFleetScore: 0,
+      potentialSavingsDzd: 0,
+      activeFuelPriceDzd: 0,
+      fuelPriceReference: 'Aucune donnée télémétrique enregistrée',
+      topDrivers: [],
+      bottomDrivers: [],
     };
   }
 

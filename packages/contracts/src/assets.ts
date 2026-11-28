@@ -58,6 +58,15 @@ export enum WorkOrderPriority {
   CRITICAL = 'CRITICAL',
 }
 
+export interface AssetBoundDeviceSummary {
+  deviceId: string;
+  uniqueId: string;
+  name: string;
+  model?: string;
+  status: string;
+  traccarId?: number;
+}
+
 export interface Asset {
   id: string;
   tenantId: string;
@@ -73,6 +82,7 @@ export interface Asset {
   currentMeterValue: number;
   maintenanceIntervalValue?: number; // Ex: Révision tous les 10 000 km ou 250 h
   nextMaintenanceMeterValue?: number;
+  boundDevice?: AssetBoundDeviceSummary | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -87,6 +97,14 @@ export interface CreateAssetDto {
   primaryMeterType: MeterType;
   initialMeterValue: number;
   maintenanceIntervalValue?: number;
+  /** Optionnel : lier à un boîtier existant déjà enregistré */
+  telematicsDeviceId?: string;
+  /** Optionnel : créer/réutiliser un boîtier par son IMEI et l'appairer immédiatement */
+  telematicsImei?: string;
+  telematicsDeviceName?: string;
+  telematicsDeviceModel?: string;
+  /** Pousser automatiquement le nouveau boîtier vers Traccar / Flespi si configuré */
+  syncToGateways?: boolean;
 }
 
 export interface MeterReading {

@@ -36,8 +36,13 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Ignorer les requêtes d'API dynamiques, HMR Turbopack et chunks internes Next.js
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/_next/')) {
+  // Ignorer les requêtes d'API dynamiques, HMR Turbopack, chunks Next.js et tuiles PMTiles (Byte-Range 206)
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/_next/') ||
+    url.pathname.startsWith('/maps/') ||
+    url.pathname === '/maplibre-gl-worker.mjs'
+  ) {
     return;
   }
 

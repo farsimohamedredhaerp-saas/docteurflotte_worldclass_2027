@@ -9,7 +9,7 @@
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: timescale/timescaledb:latest-pg16
     container_name: docteurflotte_postgres_prod
     restart: unless-stopped
     read_only: true
@@ -56,11 +56,15 @@ services:
       - ../database/migrations/20_fiscal_rules_control_5_8.sql:/docker-entrypoint-initdb.d/022-20_fiscal_rules_control_5_8.sql:ro
       - ../database/migrations/21_scf_general_ledger_schema.sql:/docker-entrypoint-initdb.d/023-21_scf_general_ledger_schema.sql:ro
       - ../database/migrations/22_engine_rules_config_schema.sql:/docker-entrypoint-initdb.d/024-22_engine_rules_config_schema.sql:ro
+      - ../database/migrations/22b_engine_rules_config_hardening.sql:/docker-entrypoint-initdb.d/024b-22b_engine_rules_config_hardening.sql:ro
       - ../database/migrations/23_multi_consumables_and_work_situations.sql:/docker-entrypoint-initdb.d/025-23_multi_consumables_and_work_situations.sql:ro
       - ../database/migrations/24_cold_chain_reefer_schema.sql:/docker-entrypoint-initdb.d/026-24_cold_chain_reefer_schema.sql:ro
       - ../database/migrations/25_saharan_agriculture_pivots_schema.sql:/docker-entrypoint-initdb.d/027-25_saharan_agriculture_pivots_schema.sql:ro
       - ../database/migrations/26_mining_quarries_otr_tires_schema.sql:/docker-entrypoint-initdb.d/028-26_mining_quarries_otr_tires_schema.sql:ro
       - ../database/migrations/27_tmd_adr_fuel_tankers_schema.sql:/docker-entrypoint-initdb.d/029-27_tmd_adr_fuel_tankers_schema.sql:ro
+      - ../database/migrations/28_auth_sessions_and_user_management.sql:/docker-entrypoint-initdb.d/030-28_auth_sessions_and_user_management.sql:ro
+      - ../database/migrations/29_storage_notifications_idempotency.sql:/docker-entrypoint-initdb.d/031-29_storage_notifications_idempotency.sql:ro
+      - ../database/migrations/30_rls_engine_rules_audit_ledger_fix.sql:/docker-entrypoint-initdb.d/032-30_rls_engine_rules_audit_ledger_fix.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-docteurflotte_app} -d ${POSTGRES_DB:-docteurflotte_prod}"]
       interval: 10s
@@ -143,11 +147,20 @@ services:
       TRACCAR_WEBHOOK_SECRET: ${TRACCAR_WEBHOOK_SECRET:?Veuillez définir TRACCAR_WEBHOOK_SECRET}
       FLESPI_WEBHOOK_TOKEN: ${FLESPI_WEBHOOK_TOKEN:-}
       OLLAMA_BASE_URL: http://ollama:11434
+      VALHALLA_URL: ${VALHALLA_URL:-http://valhalla:8002}
+      VALHALLA_TIMEOUT_MS: ${VALHALLA_TIMEOUT_MS:-3500}
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET:-docteurflotte-files}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:?Veuillez définir MINIO_ROOT_USER}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Veuillez définir MINIO_ROOT_PASSWORD}
+      ALLOW_INTERNAL_GATEWAYS: "true"
       LICENSE_CHECK_ENFORCED: ${LICENSE_CHECK_ENFORCED:-true}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      minio:
         condition: service_healthy
       ollama:
         condition: service_healthy
@@ -191,6 +204,8 @@ services:
         NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-https://api.votreflotte.dz}
         NEXT_PUBLIC_NEST_API_URL: ${PUBLIC_API_URL:-https://api.votreflotte.dz}
         NEXT_PUBLIC_ENABLE_DEMO_MODE: ${NEXT_PUBLIC_ENABLE_DEMO_MODE:-false}
+        NEXT_PUBLIC_MAP_SERVER_URL: ${NEXT_PUBLIC_MAP_SERVER_URL:-/maps}
+        NEXT_PUBLIC_SOVEREIGN_OFFLINE_ONLY: ${NEXT_PUBLIC_SOVEREIGN_OFFLINE_ONLY:-true}
     container_name: docteurflotte_web_prod
     restart: unless-stopped
     read_only: true
@@ -207,10 +222,124 @@ services:
       PORT: 3000
       NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-https://api.votreflotte.dz}
       NEXT_PUBLIC_NEST_API_URL: ${PUBLIC_API_URL:-https://api.votreflotte.dz}
+      NEXT_PUBLIC_MAP_SERVER_URL: ${NEXT_PUBLIC_MAP_SERVER_URL:-/maps}
+      NEXT_PUBLIC_SOVEREIGN_OFFLINE_ONLY: ${NEXT_PUBLIC_SOVEREIGN_OFFLINE_ONLY:-true}
     depends_on:
       - api
     networks:
       - docteurflotte_ingress_net
+
+  minio:
+    image: minio/minio:RELEASE.2025-02-18T16-25-55Z
+    container_name: docteurflotte_minio_prod
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Veuillez définir MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Veuillez définir MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_prod_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - docteurflotte_backend_net
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: docteurflotte_prometheus_prod
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_prod_data:/prometheus
+    depends_on:
+      - api
+    networks:
+      - docteurflotte_backend_net
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: docteurflotte_grafana_prod
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Veuillez définir GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_prod_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - docteurflotte_backend_net
+
+  postgres_backup:
+    image: timescale/timescaledb:latest-pg16
+    container_name: docteurflotte_pg_backup_prod
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-docteurflotte_app}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-docteurflotte_prod}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        while true; do
+          TS=$$(date +%Y%m%d_%H%M%S)
+          pg_dump -Fc -f "/backups/df_prod_$$TS.dump" && find /backups -name "df_prod_*.dump" -mtime +$${BACKUP_RETENTION_DAYS} -delete
+          sleep 86400
+        done
+    volumes:
+      - postgres_prod_backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - docteurflotte_backend_net
+
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    profiles: ["routing"]
+    container_name: docteurflotte_valhalla_prod
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      tile_urls: ${VALHALLA_PBF_URL:-}
+      min_x: "-8.7"
+      min_y: "18.9"
+      max_x: "12.0"
+      max_y: "37.2"
+      build_tar: "True"
+      build_admins: "True"
+      build_time_zones: "True"
+      build_elevation: ${VALHALLA_BUILD_ELEVATION:-False}
+      use_tiles_ignore_pbf: ${VALHALLA_USE_TILES_IGNORE_PBF:-True}
+      force_rebuild: "False"
+      serve_tiles: "True"
+    volumes:
+      - valhalla_prod_tiles:/custom_files
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8002/status || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - docteurflotte_backend_net
 
   caddy:
     image: caddy:2-alpine
@@ -241,10 +370,15 @@ services:
 
 volumes:
   postgres_prod_data:
+  postgres_prod_backups:
   redis_prod_data:
   traccar_prod_data:
   traccar_prod_logs:
   ollama_prod_data:
+  minio_prod_data:
+  prometheus_prod_data:
+  grafana_prod_data:
+  valhalla_prod_tiles:
   maps_prod_data:
   caddy_prod_data:
   caddy_prod_config:

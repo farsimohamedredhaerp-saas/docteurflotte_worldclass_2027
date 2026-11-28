@@ -1,4 +1,9 @@
 import {
+  AdminAssignDeviceDto,
+  AdminGatewayDiscoveredDevice,
+  AdminReviewBindingDto,
+  AssetDeviceBinding,
+  BindingApprovalStatus,
   PlatformAuditLog,
   PlatformConfigPublication,
   PlatformDecisionEngineConfig,
@@ -8,6 +13,9 @@ import {
   PlatformTelematicsGateway,
   PlatformTenant,
   PlatformVignetteTarif,
+  TelematicsDevice,
+  TelematicsIngestionDiagnostics,
+  UpdatePlatformTelematicsGatewayDto,
   CreateDecisionConfigDto,
   UpdateDecisionConfigDto,
   UpdatePlatformRegulatoryEnactaRuleDto,
@@ -196,13 +204,55 @@ export class PlatformAdminClient {
     return this.request<PlatformTelematicsGateway[]>('/gateways', token);
   }
 
+  static async getGatewayDiagnostics(token: string): Promise<TelematicsIngestionDiagnostics> {
+    return this.request<TelematicsIngestionDiagnostics>('/gateways/diagnostics', token);
+  }
+
   static async updateGateway(
     id: string,
-    dto: Partial<PlatformTelematicsGateway>,
+    dto: UpdatePlatformTelematicsGatewayDto,
     token: string
   ): Promise<PlatformTelematicsGateway> {
     return this.request<PlatformTelematicsGateway>(`/gateways/${id}`, token, {
       method: 'PATCH',
+      body: JSON.stringify(dto),
+    });
+  }
+
+  // Hardware Governance & Regulatory Approvals (DZ)
+  static async getAllTelematicsDevices(token: string): Promise<TelematicsDevice[]> {
+    return this.request<TelematicsDevice[]>('/telematics/devices', token);
+  }
+
+  static async discoverGatewayDevices(token: string): Promise<AdminGatewayDiscoveredDevice[]> {
+    return this.request<AdminGatewayDiscoveredDevice[]>('/telematics/gateway-devices', token);
+  }
+
+  static async assignTelematicsDevice(
+    dto: AdminAssignDeviceDto,
+    token: string
+  ): Promise<TelematicsDevice> {
+    return this.request<TelematicsDevice>('/telematics/devices/assign', token, {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+  }
+
+  static async getTelematicsBindings(
+    token: string,
+    status?: BindingApprovalStatus
+  ): Promise<AssetDeviceBinding[]> {
+    const query = status ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request<AssetDeviceBinding[]>(`/telematics/bindings${query}`, token);
+  }
+
+  static async reviewTelematicsBinding(
+    bindingId: string,
+    dto: AdminReviewBindingDto,
+    token: string
+  ): Promise<AssetDeviceBinding> {
+    return this.request<AssetDeviceBinding>(`/telematics/bindings/${bindingId}/review`, token, {
+      method: 'POST',
       body: JSON.stringify(dto),
     });
   }

@@ -1,5 +1,6 @@
 // Fichier : apps/api/src/sovereign-rag/sovereign-rag.service.spec.ts
 import { Test, TestingModule } from '@nestjs/testing';
+import type { PoolClient } from 'pg';
 import { SovereignRagService } from './sovereign-rag.service';
 import { DatabaseService } from '../database/database.service';
 import { OllamaSovereignService } from '../copilot/ollama-sovereign.service';
@@ -19,6 +20,10 @@ describe('Pilier 3 : RAG Souverain Hybride & Coffre-Fort OEM/ENACTA (sovereign_k
 
     mockDatabaseService = {
       getPool: jest.fn().mockReturnValue(mockPool),
+      withTenantContext: jest.fn(
+        async (_tenantId: string, fn: (client: PoolClient) => Promise<unknown>) =>
+          fn({ query: mockPool.query } as unknown as PoolClient),
+      ) as unknown as DatabaseService['withTenantContext'],
     };
 
     mockOllamaService = {

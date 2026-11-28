@@ -69,9 +69,9 @@ export class EcoDrivingService {
   ): { liters: number; costDzd: number } {
     const hours = Math.max(0, idlingSeconds) / 3600;
     let ratePerHour = 2.4; // Défaut Poids Lourd
-    if (assetCategory === 'VAN') ratePerHour = 1.0;
+    if (assetCategory === 'VAN' || assetCategory === 'ROAD_VEHICLE') ratePerHour = 1.0;
     else if (assetCategory === 'LIGHT_VEHICLE') ratePerHour = 0.7;
-    else if (assetCategory === 'CONSTRUCTION_EQUIP') ratePerHour = 2.8;
+    else if (assetCategory === 'CONSTRUCTION_EQUIP' || assetCategory === 'CONSTRUCTION_EQUIPMENT') ratePerHour = 2.8;
     else if (assetCategory === 'AGRI_TRACTOR') ratePerHour = 1.8;
 
     const liters = Math.round(hours * ratePerHour * 100) / 100;
@@ -125,90 +125,161 @@ export class EcoDrivingService {
     return { score100, level, suggestedBonusDzd };
   }
 
-  async getFleetSummary(tenantId: string = 'tenant-demo'): Promise<FleetEcoSummary> {
+  async getFleetSummary(tenantId: string): Promise<FleetEcoSummary> {
     const { priceDzd: activeDieselPrice, officialReference } = await this.getActiveDieselPrice();
 
-    const mockDrivers: DriverEcoScore[] = [
-      {
-        driverId: 'drv-01',
-        driverName: 'Mourad Belkacem',
-        tenantId,
-        score100: 94,
-        level: DrivingSeverityLevel.EXCELLENT,
-        totalDistanceKm: 3450,
-        totalOperatingHours: 68,
-        idlingHours: 3.5,
-        idlingFuelLiters: 8.4,
-        idlingCostDzd: Math.round(8.4 * activeDieselPrice),
-        harshAccelCount: 2,
-        harshBrakeCount: 1,
-        harshCornerCount: 0,
-        overspeedMinutes: 4,
-        suggestedEcoBonusDzd: 15000,
-        co2ExcessKg: 22.1,
-      },
-      {
-        driverId: 'drv-02',
-        driverName: 'Karim Ziani',
-        tenantId,
-        score100: 88,
-        level: DrivingSeverityLevel.GOOD,
-        totalDistanceKm: 4120,
-        totalOperatingHours: 82,
-        idlingHours: 5.2,
-        idlingFuelLiters: 12.5,
-        idlingCostDzd: Math.round(12.5 * activeDieselPrice),
-        harshAccelCount: 5,
-        harshBrakeCount: 3,
-        harshCornerCount: 2,
-        overspeedMinutes: 12,
-        suggestedEcoBonusDzd: 8000,
-        co2ExcessKg: 33.0,
-      },
-      {
-        driverId: 'drv-03',
-        driverName: 'Sofiane Feghouli',
-        tenantId,
-        score100: 72,
-        level: DrivingSeverityLevel.MODERATE,
-        totalDistanceKm: 2890,
-        totalOperatingHours: 59,
-        idlingHours: 9.8,
-        idlingFuelLiters: 23.5,
-        idlingCostDzd: Math.round(23.5 * activeDieselPrice),
-        harshAccelCount: 14,
-        harshBrakeCount: 11,
-        harshCornerCount: 6,
-        overspeedMinutes: 28,
-        suggestedEcoBonusDzd: 0,
-        co2ExcessKg: 62.0,
-      },
-      {
-        driverId: 'drv-04',
-        driverName: 'Rachid Ghezzal',
-        tenantId,
-        score100: 54,
-        level: DrivingSeverityLevel.RISKY,
-        totalDistanceKm: 3100,
-        totalOperatingHours: 64,
-        idlingHours: 16.4,
-        idlingFuelLiters: 39.4,
-        idlingCostDzd: Math.round(39.4 * activeDieselPrice),
-        harshAccelCount: 26,
-        harshBrakeCount: 22,
-        harshCornerCount: 11,
-        overspeedMinutes: 52,
-        suggestedEcoBonusDzd: 0,
-        co2ExcessKg: 104.0,
-      },
-    ];
+    if (!tenantId || !this.databaseService) {
+      return {
+        tenantId: tenantId || '',
+        period: 'MONTH',
+        totalFleetDistanceKm: 0,
+        totalIdlingHours: 0,
+        totalWastedFuelLiters: 0,
+        totalFinancialLossDzd: 0,
+        averageFleetScore: 0,
+        potentialSavingsDzd: 0,
+        activeFuelPriceDzd: activeDieselPrice,
+        fuelPriceReference: officialReference,
+        topDrivers: [],
+        bottomDrivers: [],
+      };
+    }
 
-    const totalFleetDistanceKm = mockDrivers.reduce((acc, d) => acc + d.totalDistanceKm, 0);
-    const totalIdlingHours = Math.round(mockDrivers.reduce((acc, d) => acc + d.idlingHours, 0) * 10) / 10;
-    const totalWastedFuelLiters = Math.round(mockDrivers.reduce((acc, d) => acc + d.idlingFuelLiters, 0) * 10) / 10;
+    const rows = await this.databaseService.withTenantContext(tenantId, async (client) => {
+      const res = await client.query<{
+        asset_id: string;
+        asset_name: string;
+        asset_code: string;
+        asset_category: string;
+        event_count: string | number;
+        distance_km: string | number | null;
+        operating_seconds: string | number | null;
+        idling_seconds: string | number | null;
+        overspeed_seconds: string | number | null;
+        harsh_accel_count: string | number | null;
+        harsh_brake_count: string | number | null;
+        harsh_corner_count: string | number | null;
+      }>(
+        `WITH ordered_events AS (
+           SELECT
+             te.vehicle_id,
+             te.time,
+             te.engine_state,
+             te.speed_kmh,
+             te.odometer_km,
+             te.harsh_event,
+             LEAST(
+               600,
+               GREATEST(
+                 0,
+                 EXTRACT(EPOCH FROM (LEAD(te.time) OVER (PARTITION BY te.vehicle_id ORDER BY te.time) - te.time))
+               )
+             ) AS delta_sec
+           FROM telemetry_events te
+           WHERE te.tenant_id = $1
+             AND te.time >= NOW() - INTERVAL '30 days'
+         )
+         SELECT
+           a.id AS asset_id,
+           TRIM(a.name) AS asset_name,
+           TRIM(a.code) AS asset_code,
+           a.category AS asset_category,
+           COUNT(oe.time) AS event_count,
+           COALESCE(GREATEST(0, MAX(oe.odometer_km) - MIN(oe.odometer_km)), 0) AS distance_km,
+           COALESCE(SUM(CASE WHEN oe.engine_state IN ('ON', 'IDLE') THEN COALESCE(oe.delta_sec, 0) ELSE 0 END), 0) AS operating_seconds,
+           COALESCE(SUM(CASE WHEN oe.engine_state = 'IDLE' THEN COALESCE(oe.delta_sec, 0) ELSE 0 END), 0) AS idling_seconds,
+           COALESCE(SUM(CASE WHEN COALESCE(oe.speed_kmh, 0) > 95 THEN COALESCE(oe.delta_sec, 0) ELSE 0 END), 0) AS overspeed_seconds,
+           COUNT(*) FILTER (WHERE oe.harsh_event IN ('HARSH_ACCEL', 'HARD_ACCEL')) AS harsh_accel_count,
+           COUNT(*) FILTER (WHERE oe.harsh_event IN ('HARSH_BRAKE', 'HARD_BRAKE')) AS harsh_brake_count,
+           COUNT(*) FILTER (WHERE oe.harsh_event IN ('HARSH_TURN', 'HARSH_CORNER', 'HARD_CORNER')) AS harsh_corner_count
+         FROM assets a
+         INNER JOIN ordered_events oe ON oe.vehicle_id = a.id
+         WHERE a.tenant_id = $1
+         GROUP BY a.id, a.name, a.code, a.category
+         ORDER BY a.name ASC`,
+        [tenantId],
+      );
+      return res.rows;
+    });
+
+    if (!rows || rows.length === 0) {
+      return {
+        tenantId,
+        period: 'MONTH',
+        totalFleetDistanceKm: 0,
+        totalIdlingHours: 0,
+        totalWastedFuelLiters: 0,
+        totalFinancialLossDzd: 0,
+        averageFleetScore: 0,
+        potentialSavingsDzd: 0,
+        activeFuelPriceDzd: activeDieselPrice,
+        fuelPriceReference: officialReference,
+        topDrivers: [],
+        bottomDrivers: [],
+      };
+    }
+
+    const driverScores: DriverEcoScore[] = rows.map((row) => {
+      const distanceKm = Math.round(Number(row.distance_km || 0) * 10) / 10;
+      const operatingHours = Math.round((Number(row.operating_seconds || 0) / 3600) * 10) / 10;
+      const idlingSeconds = Number(row.idling_seconds || 0);
+      const idlingHours = Math.round((idlingSeconds / 3600) * 10) / 10;
+      const overspeedSeconds = Number(row.overspeed_seconds || 0);
+      const harshAccelCount = Number(row.harsh_accel_count || 0);
+      const harshBrakeCount = Number(row.harsh_brake_count || 0);
+      const harshCornerCount = Number(row.harsh_corner_count || 0);
+
+      const idlingCalc = this.calculateIdlingFuel(
+        idlingSeconds,
+        row.asset_category,
+        activeDieselPrice,
+      );
+      const scoreCalc = this.calculateDriverScore({
+        distanceKm,
+        operatingHours,
+        idlingSeconds,
+        harshAccelCount,
+        harshBrakeCount,
+        harshCornerCount,
+        overspeedSeconds,
+      });
+
+      const labelParts = [row.asset_code, row.asset_name].filter(Boolean);
+      return {
+        driverId: row.asset_id,
+        driverName: labelParts.join(' • ') || row.asset_id,
+        tenantId,
+        score100: scoreCalc.score100,
+        level: scoreCalc.level,
+        totalDistanceKm: distanceKm,
+        totalOperatingHours: operatingHours,
+        idlingHours,
+        idlingFuelLiters: idlingCalc.liters,
+        idlingCostDzd: Math.round(idlingCalc.costDzd),
+        harshAccelCount,
+        harshBrakeCount,
+        harshCornerCount,
+        overspeedMinutes: Math.round(overspeedSeconds / 60),
+        suggestedEcoBonusDzd: scoreCalc.suggestedBonusDzd,
+        co2ExcessKg: Math.round(idlingCalc.liters * 2.64 * 10) / 10,
+      };
+    });
+
+    driverScores.sort((a, b) => b.score100 - a.score100);
+
+    const totalFleetDistanceKm =
+      Math.round(driverScores.reduce((acc, d) => acc + d.totalDistanceKm, 0) * 10) / 10;
+    const totalIdlingHours =
+      Math.round(driverScores.reduce((acc, d) => acc + d.idlingHours, 0) * 10) / 10;
+    const totalWastedFuelLiters =
+      Math.round(driverScores.reduce((acc, d) => acc + d.idlingFuelLiters, 0) * 10) / 10;
     const totalFinancialLossDzd = Math.round(totalWastedFuelLiters * activeDieselPrice);
-    const averageFleetScore = Math.round(mockDrivers.reduce((acc, d) => acc + d.score100, 0) / mockDrivers.length);
-    const potentialSavingsDzd = Math.round(totalFinancialLossDzd * 0.75); // 75% du gaspillage évitable
+    const averageFleetScore = Math.round(
+      driverScores.reduce((acc, d) => acc + d.score100, 0) / driverScores.length,
+    );
+    const potentialSavingsDzd = Math.round(totalFinancialLossDzd * 0.75);
+
+    const splitIdx = Math.ceil(driverScores.length / 2);
 
     return {
       tenantId,
@@ -221,8 +292,8 @@ export class EcoDrivingService {
       potentialSavingsDzd,
       activeFuelPriceDzd: activeDieselPrice,
       fuelPriceReference: officialReference,
-      topDrivers: mockDrivers.slice(0, 2),
-      bottomDrivers: mockDrivers.slice(2),
+      topDrivers: driverScores.slice(0, splitIdx),
+      bottomDrivers: driverScores.slice(splitIdx),
     };
   }
 }

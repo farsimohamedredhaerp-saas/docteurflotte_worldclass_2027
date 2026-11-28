@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { AuthClient, NavbarSession } from '../../lib/api-auth';
+import { useDemoMode } from '../../context/DemoModeContext';
+import { buildNavVisibilityContext, canAccessNavHref } from './navigationVisibility';
 import {
   IconSearch,
   IconTerminal,
@@ -19,6 +22,7 @@ import {
 export interface CommandPaletteModalProps {
   isOpen: boolean;
   onClose: () => void;
+  session?: NavbarSession | null;
 }
 
 export interface CommandItem {
@@ -40,7 +44,7 @@ const COMMANDS: CommandItem[] = [
     title: 'Dashboard Exécutif & Arbitrage DZD',
     subtitle: 'Vue d\'ensemble, ROI préventif et décisions prioritaires',
     code: 'G D',
-    href: '/',
+    href: '/dashboard',
   },
   {
     id: 'cmd-nav-assets',
@@ -73,6 +77,22 @@ const COMMANDS: CommandItem[] = [
     subtitle: 'Flux haute fréquence Traccar, trames SPN/FMI et régime moteur',
     code: 'G C',
     href: '/live-cockpit',
+  },
+  {
+    id: 'cmd-nav-telematics-devices',
+    category: 'NAVIGATION',
+    title: 'Boîtiers GPS, Activation IMEI & Appairages',
+    subtitle: 'Enregistrer un traceur par IMEI, lier à un véhicule et synchroniser Traccar / Flespi',
+    code: 'G I',
+    href: '/telematics',
+  },
+  {
+    id: 'cmd-nav-admin-gateways',
+    category: 'NAVIGATION',
+    title: 'Passerelles Télématiques SaaS (Traccar & Flespi)',
+    subtitle: 'Configuration SuperAdmin des webhooks, tokens SHA-256 et synchro REST',
+    code: 'ADM GW',
+    href: '/admin/gateways',
   },
   {
     id: 'cmd-nav-map',
@@ -282,8 +302,11 @@ const COMMANDS: CommandItem[] = [
   },
 ];
 
-export function CommandPaletteModal({ isOpen, onClose }: CommandPaletteModalProps) {
+export function CommandPaletteModal({ isOpen, onClose, session }: CommandPaletteModalProps) {
   const router = useRouter();
+  const { isDemoMode } = useDemoMode();
+  const resolvedSession = session ?? AuthClient.getSession();
+  const visibilityCtx = buildNavVisibilityContext(resolvedSession, isDemoMode);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -296,6 +319,7 @@ export function CommandPaletteModal({ isOpen, onClose }: CommandPaletteModalProp
   }, [isOpen]);
 
   const filtered = COMMANDS.filter((cmd) => {
+    if (cmd.href && !canAccessNavHref(cmd.href, visibilityCtx)) return false;
     if (!query.trim()) return true;
     const q = query.toLowerCase();
     return (

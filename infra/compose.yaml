@@ -83,6 +83,39 @@ services:
       retries: 3
       start_period: 15s
 
+  # ────────────────────────────────────────────────────────────────────────────
+  # Valhalla — Routage Poids Lourds & Élévation Topographique Algérie (Optionnel dev)
+  # Profil : docker compose --profile routing up -d valhalla
+  # ────────────────────────────────────────────────────────────────────────────
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    profiles: ["routing"]
+    container_name: docteurflotte_valhalla
+    restart: unless-stopped
+    ports:
+      - "${VALHALLA_PORT:-8002}:8002"
+    environment:
+      tile_urls: ${VALHALLA_PBF_URL:-https://download.geofabrik.de/africa/algeria-latest.osm.pbf}
+      min_x: "-8.7"
+      min_y: "18.9"
+      max_x: "12.0"
+      max_y: "37.2"
+      build_tar: "True"
+      build_admins: "True"
+      build_time_zones: "True"
+      build_elevation: ${VALHALLA_BUILD_ELEVATION:-False}
+      use_tiles_ignore_pbf: ${VALHALLA_USE_TILES_IGNORE_PBF:-True}
+      force_rebuild: "False"
+      serve_tiles: "True"
+    volumes:
+      - ./valhalla_custom_files:/custom_files
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8002/status || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
 volumes:
   docteurflotte_pgdata:
     name: docteurflotte_pgdata

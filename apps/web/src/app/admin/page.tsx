@@ -100,16 +100,31 @@ export default function AdminOverviewPage() {
               borderRadius: '20px',
               fontSize: '12px',
               fontWeight: 700,
-              backgroundColor: 'rgba(16, 185, 129, 0.15)',
-              color: '#34d399',
-              border: '1px solid rgba(16, 185, 129, 0.3)',
+              backgroundColor:
+                kpis?.dbStatus === 'DOWN'
+                  ? 'rgba(239, 68, 68, 0.15)'
+                  : 'rgba(16, 185, 129, 0.15)',
+              color: kpis?.dbStatus === 'DOWN' ? '#f87171' : '#34d399',
+              border:
+                kpis?.dbStatus === 'DOWN'
+                  ? '1px solid rgba(239, 68, 68, 0.3)'
+                  : '1px solid rgba(16, 185, 129, 0.3)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
             }}
           >
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10b981' }} />
-            PostgreSQL TimescaleDB Opérationnel (5434)
+            <span
+              style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                backgroundColor: kpis?.dbStatus === 'DOWN' ? '#ef4444' : '#10b981',
+              }}
+            />
+            {kpis?.dbStatus === 'DOWN'
+              ? 'PostgreSQL Hors Ligne'
+              : `PostgreSQL Opérationnel (${kpis?.dbPort ?? 5434})`}
           </span>
         </div>
       </div>
@@ -142,10 +157,18 @@ export default function AdminOverviewPage() {
           <div style={{ fontSize: '32px', fontWeight: 800, color: 'var(--df-text-main)', marginBottom: '8px' }}>
             {kpis?.totalTenants ?? 0}
           </div>
-          <div style={{ fontSize: '13px', color: 'var(--df-text-secondary)', display: 'flex', gap: '12px' }}>
+          <div style={{ fontSize: '13px', color: 'var(--df-text-secondary)', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <span style={{ color: '#34d399', fontWeight: 600 }}>{kpis?.activeTenants ?? 0} Actifs</span>
             <span>•</span>
-            <span style={{ color: '#fbbf24', fontWeight: 600 }}>{kpis?.trialTenants ?? 0} Essai</span>
+            <span style={{ color: '#fbbf24', fontWeight: 600 }}>{kpis?.trialTenants ?? 0} Essai / Config</span>
+            {(kpis?.demoTenantsCount ?? 0) > 0 && (
+              <>
+                <span>•</span>
+                <span style={{ color: 'var(--df-text-muted)', fontSize: '12px' }}>
+                  +{kpis?.demoTenantsCount} démo
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -169,7 +192,10 @@ export default function AdminOverviewPage() {
             {kpis?.totalVehicles ?? 0}
           </div>
           <div style={{ fontSize: '13px', color: 'var(--df-text-secondary)' }}>
-            Répartis sur l’ensemble des organisations clientes
+            {kpis?.totalUsers ?? 0} utilisateur(s) actifs
+            {(kpis?.demoVehiclesCount ?? 0) > 0
+              ? ` • +${kpis?.demoVehiclesCount} véhicule(s) démo exclus`
+              : ' sur les organisations réelles'}
           </div>
         </div>
 
@@ -190,10 +216,10 @@ export default function AdminOverviewPage() {
             <IconCpu size={18} className="text-indigo-400" />
           </div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: '#818cf8', marginBottom: '8px', wordBreak: 'break-all' }}>
-            {kpis?.activeDecisionConfigVersion ?? 'v2.0-PROD-BASELINE'}
+            {kpis?.activeDecisionConfigVersion || 'Aucune'}
           </div>
           <div style={{ fontSize: '12px', color: 'var(--df-text-secondary)' }}>
-            Scope : <strong style={{ color: 'var(--df-text-main)' }}>{kpis?.activeDecisionScope ?? 'ALGERIA_CORE_DECISION'}</strong>
+            Scope : <strong style={{ color: 'var(--df-text-main)' }}>{kpis?.activeDecisionScope || 'ALGERIA_CORE_DECISION'}</strong>
           </div>
         </div>
 
@@ -237,11 +263,20 @@ export default function AdminOverviewPage() {
             </span>
             <IconRadio size={18} className="text-cyan-400" />
           </div>
-          <div style={{ fontSize: '32px', fontWeight: 800, color: '#34d399', marginBottom: '8px' }}>
-            {kpis?.healthyGatewaysCount ?? 0} OK
+          <div
+            style={{
+              fontSize: '32px',
+              fontWeight: 800,
+              color: (kpis?.healthyGatewaysCount ?? 0) > 0 ? '#34d399' : '#fbbf24',
+              marginBottom: '8px',
+            }}
+          >
+            {kpis?.healthyGatewaysCount ?? 0} / {kpis?.totalGatewaysCount ?? 2} OK
           </div>
           <div style={{ fontSize: '13px', color: 'var(--df-text-secondary)' }}>
-            Traccar Self-Hosted (8085) & Flespi Failover
+            {(kpis?.healthyGatewaysCount ?? 0) > 0
+              ? 'Traccar Self-Hosted & Flespi vérifiés en direct'
+              : 'Aucune passerelle joignable ou configurée en direct'}
           </div>
         </div>
 
@@ -262,7 +297,7 @@ export default function AdminOverviewPage() {
             <IconShieldCheck size={18} className="text-purple-400" />
           </div>
           <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--df-text-main)', marginBottom: '8px' }}>
-            {kpis?.lastAuditAction ?? 'ACTIVATE_CONFIG'}
+            {kpis?.lastAuditAction || 'Aucun événement'}
           </div>
           <div style={{ fontSize: '12px', color: 'var(--df-text-muted)' }}>
             {kpis?.lastAuditTimestamp ? new Date(kpis.lastAuditTimestamp).toLocaleString('fr-FR') : 'Audit actif'}

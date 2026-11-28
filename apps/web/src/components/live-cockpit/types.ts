@@ -88,7 +88,9 @@ export interface GeofenceZone {
 
 export interface VehicleTelemetryState {
   id: string;
-  registrationNumber: string; // Ex: 00421-116-16
+  registrationNumber: string; // Ex: 06940-312-44
+  assetName?: string;         // Ex: kangoo util
+  boundDeviceImei?: string;
   vin: string;
   make: string;
   model: string;
@@ -102,6 +104,8 @@ export interface VehicleTelemetryState {
 
   // Mode Télématique Souverain (Master Spec v2.0 §1 & §3)
   telemetryMode?: 'MODE_0_ZERO_HARDWARE' | 'MODE_1_GPS_ONLY' | 'MODE_2_FULL_CAN';
+  hasGpsFix?: boolean;
+  hasTelematicsPing?: boolean;
   
   // Données GPS et Télémétriques vivantes
   gps: GpsCoordinates;

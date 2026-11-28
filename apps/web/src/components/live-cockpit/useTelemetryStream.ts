@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { AuthClient } from '../../lib/api-auth';
 import { AssetClient } from '../../lib/api-assets';
 import { TelematicsClient } from '../../lib/api-telematics';
 import { FleetIntelligenceClient } from '../../lib/api-fleet-intelligence';
-import { FleetLiveAsset, DVIRInspectionReport } from '@docteurflotte/contracts';
+import { Asset, FleetLiveAsset, DVIRInspectionReport } from '@docteurflotte/contracts';
 import {
   VehicleTelemetryState,
   VehicleCategory,
@@ -689,16 +689,72 @@ const INITIAL_FLEET_UNITS: VehicleTelemetryState[] = [
   },
 ];
 
+function extractWilayaFromPlate(plate?: string | null): string {
+  if (!plate) return '';
+  const clean = plate.trim();
+  const suffixMatch = clean.match(/-(\d{2})$/);
+  if (suffixMatch) {
+    const codeNum = Number(suffixMatch[1]);
+    if (codeNum >= 1 && codeNum <= 58) return suffixMatch[1];
+  }
+  const prefixMatch = clean.match(/^(\d{2})-/);
+  if (prefixMatch) {
+    const codeNum = Number(prefixMatch[1]);
+    if (codeNum >= 1 && codeNum <= 58) return prefixMatch[1];
+  }
+  return '';
+}
+
+function mapRealPhysicsStateToOrgans(
+  physicsState?: Record<string, unknown> | null,
+): VehicleTelemetryState['organDetails'] | undefined {
+  if (!physicsState || typeof physicsState !== 'object') return undefined;
+  const candidate =
+    (physicsState.organDetails as Record<string, unknown> | undefined) ||
+    (physicsState.organs as Record<string, unknown> | undefined) ||
+    physicsState;
+  if (!candidate || typeof candidate !== 'object') return undefined;
+
+  const result: NonNullable<VehicleTelemetryState['organDetails']> = {};
+  for (const key of Object.keys(ORGAN_META)) {
+    const entry = candidate[key] as Record<string, unknown> | undefined;
+    if (!entry || typeof entry !== 'object') continue;
+    const score = Number(entry.healthScore ?? entry.score);
+    if (!Number.isFinite(score)) continue;
+    const meta = ORGAN_META[key];
+    result[key] = {
+      organId: key,
+      nameFr: typeof entry.nameFr === 'string' ? entry.nameFr : meta.fr,
+      nameAr: typeof entry.nameAr === 'string' ? entry.nameAr : meta.ar,
+      degradationIndex: Number(entry.degradationIndex ?? +((100 - score) / 100).toFixed(3)),
+      healthScore: Math.round(score),
+      weight: Number(entry.weight ?? (meta.safetyVital ? 0.12 : 0.06)),
+      isVitalSafetyOrgan: Boolean(entry.isVitalSafetyOrgan ?? meta.safetyVital),
+      rulEstimate:
+        entry.rulEstimate && typeof entry.rulEstimate === 'object'
+          ? {
+              value: Number((entry.rulEstimate as Record<string, unknown>).value ?? 0),
+              unit: String((entry.rulEstimate as Record<string, unknown>).unit || meta.unit),
+            }
+          : { value: 0, unit: meta.unit },
+      physicalSummary:
+        typeof entry.physicalSummary === 'string'
+          ? entry.physicalSummary
+          : `Modèle : ${meta.law}`,
+    };
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
-  const isDemoMode = options?.isDemoMode ?? true;
+  const isDemoMode = options?.isDemoMode ?? false;
   const [fleet, setFleet] = useState<VehicleTelemetryState[]>(() => isDemoMode ? INITIAL_FLEET_UNITS : []);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(() => isDemoMode ? 'unit-001' : '');
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [rawCanFrames, setRawCanFrames] = useState<CanRawFrame[]>([]);
-  const [wsStats, setWsStats] = useState<{ latencyMs: number; msgPerSec: number }>({
-    latencyMs: 24,
-    msgPerSec: 128,
-  });
+  const [wsStats, setWsStats] = useState<{ latencyMs: number; msgPerSec: number }>(() =>
+    isDemoMode ? { latencyMs: 24, msgPerSec: 128 } : { latencyMs: 0, msgPerSec: 0 },
+  );
 
   const waypointIndices = useRef<Record<string, number>>({
     'unit-001': 5,
@@ -715,6 +771,10 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
       return;
     }
 
+    // En mode réel, vider immédiatement d'éventuelles données/trames démo résiduelles
+    setRawCanFrames([]);
+    setWsStats({ latencyMs: 0, msgPerSec: 0 });
+
     let liveRefreshInterval: NodeJS.Timeout | null = null;
 
     const loadRealFleet = async () => {
@@ -726,21 +786,56 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
       }
 
       try {
-        const [assets, fleetLive, dvirReports] = await Promise.all([
-          AssetClient.listAssets(token),
+        const reqStartedAt = performance.now();
+        const [assetsRes, fleetLiveRes, dvirReports] = await Promise.all([
+          AssetClient.listAssets(token).catch(() => []),
           TelematicsClient.getFleetLive(token).catch(() => []),
           FleetIntelligenceClient.getDvirReports(token).catch(() => []),
         ]);
+        const reqLatency = Math.max(1, Math.round(performance.now() - reqStartedAt));
+
+        const liveMap = new Map<string, FleetLiveAsset>();
+        (fleetLiveRes || []).forEach((item) => {
+          if (item.assetId) liveMap.set(item.assetId, item);
+        });
+
+        // Fusionner assets + fleetLive au cas où l'un des deux contient des actifs non retournés par l'autre
+        const assets: Asset[] =
+          assetsRes && assetsRes.length > 0
+            ? assetsRes
+            : (fleetLiveRes || []).map((l): Asset => ({
+                id: l.assetId,
+                tenantId: '',
+                name: l.assetName,
+                code: l.assetCode,
+                category: l.assetCategory as any,
+                brand: l.brand,
+                model: l.model,
+                year: l.year,
+                status: 'OPERATIONAL' as any,
+                dataOrigin: 'USER_ENTRY' as any,
+                primaryMeterType: (l.primaryMeterType as any) || 'ODOMETER_KM',
+                currentMeterValue: l.currentMeterValue,
+                maintenanceIntervalValue: undefined,
+                nextMaintenanceMeterValue: l.nextMaintenanceMeterValue,
+                boundDevice: l.deviceId
+                  ? {
+                      deviceId: l.deviceId,
+                      uniqueId: l.deviceUniqueId || '',
+                      name: l.deviceName || l.deviceUniqueId || '',
+                      model: l.deviceModel,
+                      status: l.deviceStatus,
+                    }
+                  : undefined,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              }));
+
         if (!assets || assets.length === 0) {
           setFleet([]);
           setSelectedVehicleId('');
           return;
         }
-
-        const liveMap = new Map<string, FleetLiveAsset>();
-        (fleetLive || []).forEach((item) => {
-          if (item.assetId) liveMap.set(item.assetId, item);
-        });
 
         const dvirMap = new Map<string, DVIRInspectionReport>();
         (dvirReports || []).forEach((r) => {
@@ -749,16 +844,31 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
           }
         });
 
-        const realFleet: VehicleTelemetryState[] = assets.map((a, index) => {
+        const initialRealFrames: CanRawFrame[] = [];
+        const realFleet: VehicleTelemetryState[] = assets.map((a) => {
           const live = liveMap.get(a.id);
           const dvir = dvirMap.get(a.id);
           const isTruck = a.category === 'HEAVY_TRUCK';
           const isMachinery = a.category === 'CONSTRUCTION_EQUIPMENT';
-          const hasGps = live?.latitude != null && live?.longitude != null;
-          const lat = hasGps ? Number(live!.latitude) : +(36.75 + (index * 0.015)).toFixed(5);
-          const lng = hasGps ? Number(live!.longitude) : +(3.05 + (index * 0.015)).toFixed(5);
-          const spd = live?.speed != null ? Number(live.speed) : (a.status === 'OPERATIONAL' ? 35 : 0);
-          const ign = live?.ignition ?? (a.status === 'OPERATIONAL');
+          const hasGps =
+            live?.latitude != null &&
+            live?.longitude != null &&
+            Number.isFinite(Number(live.latitude)) &&
+            Number.isFinite(Number(live.longitude)) &&
+            !(Number(live.latitude) === 0 && Number(live.longitude) === 0);
+          const lat = hasGps ? Number(live!.latitude) : 0;
+          const lng = hasGps ? Number(live!.longitude) : 0;
+          const alt = live?.altitude != null ? Number(live.altitude) : 0;
+          const heading = live?.course != null ? Number(live.course) : 0;
+          const spd = live?.speed != null ? Number(live.speed) : 0;
+          const ign = live?.ignition === true;
+          const hasPing = Boolean(live?.lastRecordedAt);
+          const pingAgeSec = live?.lastRecordedAt
+            ? Math.max(0.1, (Date.now() - new Date(live.lastRecordedAt).getTime()) / 1000)
+            : -1;
+          const boundImei = (live?.deviceUniqueId || a.boundDevice?.uniqueId || '').trim();
+          const hasBoundDevice = Boolean(live?.deviceId || a.boundDevice?.deviceId || boundImei);
+          const isStale = hasBoundDevice && (!live?.lastRecordedAt || pingAgeSec > 900);
 
           const isBlockedByDvir = dvir?.hasCriticalFailures ?? false;
 
@@ -768,22 +878,116 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
               ? 'HEAVY_TRUCK'
               : 'LIGHT_COMMERCIAL';
 
+          const realStatus: VehicleTelemetryState['status'] = isBlockedByDvir
+            ? 'DTC_CRITICAL'
+            : isStale
+              ? 'OFFLINE'
+              : ign && spd > 0
+                ? 'MOTION'
+                : ign
+                  ? 'IDLE_WARNING'
+                  : 'PARKED_OFF';
+
+          const cleanPlate = (live?.assetCode || a.code || '').trim() || (live?.assetName || a.name || '').trim();
+          const cleanName = (live?.assetName || a.name || '').trim();
+          const cleanBrand = (live?.brand || a.brand || '').trim();
+          const cleanModel = (live?.model || a.model || '').trim();
+          const wilayaCode = extractWilayaFromPlate(cleanPlate);
+          const currentMeter = Number(live?.currentMeterValue ?? a.currentMeterValue ?? 0);
+          const nextMaintMeter =
+            live?.nextMaintenanceMeterValue ?? a.nextMaintenanceMeterValue;
+          const remainingRul =
+            nextMaintMeter != null
+              ? Math.max(0, Math.round(Number(nextMaintMeter) - currentMeter))
+              : a.maintenanceIntervalValue != null
+                ? Number(a.maintenanceIntervalValue)
+                : undefined;
+
+          const effectiveTier = live?.telemetryTier || (a as any).telemetryTier || (a as any).telemetry_tier;
+          const telemetryMode: VehicleTelemetryState['telemetryMode'] =
+            effectiveTier === 'MODE_2_CAN_J1939' || live?.engineRpm != null || live?.coolantTempC != null
+              ? 'MODE_2_FULL_CAN'
+              : hasBoundDevice || effectiveTier === 'MODE_1_GNSS'
+                ? 'MODE_1_GPS_ONLY'
+                : 'MODE_0_ZERO_HARDWARE';
+
+          const realOrgans = mapRealPhysicsStateToOrgans(live?.physicsState);
+
+          if (hasPing) {
+            const tsStr = new Date(live!.lastRecordedAt!).toISOString().substring(11, 23);
+            if (live?.engineRpm != null) {
+              initialRealFrames.push({
+                id: `init-rpm-${a.id}`,
+                timestamp: tsStr,
+                canIdHex: '0x0CF00400',
+                pgn: 61444,
+                name: `EEC1 (${boundImei || cleanPlate})`,
+                payloadHex: 'DERNIÈRE TRAME BDD',
+                decodedField: `RPM: ${live.engineRpm} tr/min • Vitesse: ${Math.round(spd)} km/h`,
+              });
+            }
+            if (hasGps) {
+              initialRealFrames.push({
+                id: `init-gps-${a.id}`,
+                timestamp: tsStr,
+                canIdHex: '0x18FEF300',
+                pgn: 65267,
+                name: `VP (${boundImei || cleanPlate})`,
+                payloadHex: live?.sourceProvider || 'TELEMETRY',
+                decodedField: `GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)} • ${Math.round(spd)} km/h`,
+              });
+            }
+          }
+
+          const breadcrumbsFromDb =
+            live?.recentPositions && live.recentPositions.length > 0
+              ? live.recentPositions.map((pt) => ({
+                  latitude: pt.latitude,
+                  longitude: pt.longitude,
+                  altitudeMeters: pt.altitude ?? 0,
+                  headingDegrees: pt.course ?? 0,
+                  speedKmh: pt.speed ?? 0,
+                  timestamp: pt.recordedAt ? new Date(pt.recordedAt).toTimeString().split(' ')[0] : '',
+                }))
+              : hasGps
+                ? [
+                    {
+                      latitude: lat,
+                      longitude: lng,
+                      altitudeMeters: alt,
+                      headingDegrees: heading,
+                      speedKmh: spd,
+                      timestamp: live?.lastRecordedAt
+                        ? new Date(live.lastRecordedAt).toTimeString().split(' ')[0]
+                        : new Date().toTimeString().split(' ')[0],
+                    },
+                  ]
+                : [];
+
           return {
             id: a.id,
-            registrationNumber: a.code || `DZ-${a.id.slice(0, 8)}`,
-            vin: a.code || 'NON DÉTECTÉ',
-            make: a.brand || 'Constructeur',
-            model: a.model || a.name,
+            registrationNumber: cleanPlate,
+            assetName: cleanName,
+            boundDeviceImei: boundImei || undefined,
+            vin: live?.vin || '',
+            make: cleanBrand,
+            model: cleanModel || cleanName,
             category: resolvedCategory,
             categoryLabel: isTruck ? 'Poids Lourd' : (isMachinery ? 'Engin Chantier' : 'Véhicule de Flotte'),
-            status: isBlockedByDvir ? 'DTC_CRITICAL' : (ign && spd > 0 ? 'MOTION' : (ign ? 'IDLE_WARNING' : 'PARKED_OFF')),
-            driverName: 'Conducteur Assigné',
-            driverPhone: '+213 550 00 00 00',
-            currentSite: 'Base Entreprise Réelle',
-            wilayaCode: '16',
-            telemetryMode: live?.deviceId ? 'MODE_1_GPS_ONLY' : 'MODE_0_ZERO_HARDWARE',
-            odometerKm: a.currentMeterValue || 0,
-            engineHours: isMachinery ? a.currentMeterValue || 0 : 0,
+            status: realStatus,
+            driverName: 'Non assigné',
+            driverPhone: '',
+            currentSite: hasGps
+              ? `${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E`
+              : hasBoundDevice
+                ? `Boîtier ${boundImei} — En attente trame`
+                : 'Mode 0 déclaratif',
+            wilayaCode,
+            hasGpsFix: hasGps,
+            hasTelematicsPing: hasPing,
+            telemetryMode,
+            odometerKm: currentMeter,
+            engineHours: isMachinery ? currentMeter : 0,
             vhiHealthScore: isBlockedByDvir
               ? 42
               : (live?.vhiScore != null ? Number(live.vhiScore) : ((a as any).vhi_score ? Number((a as any).vhi_score) : 100)),
@@ -792,24 +996,24 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
               : (live?.vhiStatus || ((a as any).vhi_status as any) || 'OPTIMAL'),
             bottleneckComponent: isBlockedByDvir
               ? 'brakeTribology'
-              : (live?.bottleneckComponent || ((a as any).bottleneck_component as any) || 'cylinderHead'),
-            bottleneckScore: isBlockedByDvir ? 32 : (live?.vhiScore != null ? Math.round(Number(live.vhiScore) * 0.9) : 95),
+              : (live?.bottleneckComponent || ((a as any).bottleneck_component as any) || undefined),
+            bottleneckScore: isBlockedByDvir ? 32 : undefined,
             hardVetoTriggered: isBlockedByDvir || (live?.vhiScore != null && Number(live.vhiScore) <= 35),
             hardVetoOrgan: isBlockedByDvir ? 'brakeTribology' : (live?.bottleneckComponent || null),
-            organDetails: buildOrganDetails(
-              live?.vhiScore != null ? Number(live.vhiScore) : (isBlockedByDvir ? 42 : 100),
-              isBlockedByDvir ? 'brakeTribology' : (live?.bottleneckComponent || 'cylinderHead'),
-              isBlockedByDvir || (live?.vhiScore != null && Number(live.vhiScore) <= 35)
-            ),
-            rulKilometersRemaining: a.maintenanceIntervalValue || 15000,
-            financialRiskDzd: isBlockedByDvir ? 150000 : 0,
-            preventiveCostDzd: isBlockedByDvir ? 25000 : 0,
+            organDetails: realOrgans,
+            rulKilometersRemaining: remainingRul,
+            financialRiskDzd: undefined,
+            preventiveCostDzd: undefined,
             arbitrageRecommendationFr: isBlockedByDvir
               ? 'CONSIGNATION SÉCURITÉ : Défaillance critique DVIR active. Réparation atelier requise avant affectation.'
-              : 'Actif réel de production — Télémétrie Traccar / Mode Souverain synchronisée.',
+              : hasGps
+                ? 'Données télémétriques réelles synchronisées.'
+                : hasBoundDevice
+                  ? `Boîtier (${boundImei}) appairé — en attente de la première trame GPS/CAN.`
+                  : 'Mode 0 déclaratif — aucun boîtier GPS rattaché.',
             arbitrageRecommendationAr: isBlockedByDvir
               ? 'حجز أمني: فشل حرج في الفحص التقني. يلزم تصليح فوري قبل الانطلاق.'
-              : 'مركبة إنتاجية حقيقية — اتصال التتبع المباشر متزامن.',
+              : 'بيانات حقيقية متزامنة.',
             dvirStatus: dvir
               ? {
                   isBlocked: isBlockedByDvir,
@@ -822,47 +1026,68 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
             gps: {
               latitude: lat,
               longitude: lng,
-              altitudeMeters: 45,
-              headingDegrees: 90,
+              altitudeMeters: alt,
+              headingDegrees: heading,
               speedKmh: spd,
             },
             hardware: {
-              satellitesCount: live?.deviceId ? 14 : 0,
-              hdop: live?.deviceId ? 0.9 : 9.9,
-              rssiGsmDbm: live?.deviceId ? -72 : -110,
-              cellularOperator: live?.deviceId ? 'Mobilis 4G LTE-M' : 'Mode 0 Valhalla',
-              batteryVoltageV: 24.2,
-              lastPingSecondsAgo: live?.lastRecordedAt
-                ? Math.max(0.1, (Date.now() - new Date(live.lastRecordedAt).getTime()) / 1000)
-                : 2.5,
+              satellitesCount: live?.satellitesCount ?? 0,
+              hdop: live?.hdop ?? 0,
+              rssiGsmDbm: live?.gsmSignalDbm ?? 0,
+              cellularOperator: live?.sourceProvider
+                ? `${live.sourceProvider}`
+                : hasBoundDevice
+                  ? (live?.deviceModel || 'En attente')
+                  : 'Mode 0',
+              batteryVoltageV: live?.batteryVoltageV ?? 0,
+              lastPingSecondsAgo: pingAgeSec,
             },
             can: {
-              engineRpm: ign ? (spd > 0 ? 1450 : 850) : 0,
+              engineRpm: live?.engineRpm ?? 0,
               wheelSpeedKmh: spd,
-              engineLoadPercent: spd > 0 ? 35 : 10,
-              throttlePercent: spd > 0 ? 25 : 0,
-              coolantTempC: ign ? 89.0 : 25.0,
-              oilPressureBar: ign ? 3.8 : 0.0,
-              intakeAirTempC: 28,
-              boostPressureBar: spd > 0 ? 1.0 : 0.0,
-              fuelLevelPercent: 78,
-              fuelLiters: 160,
-              instantFuelConsumptionL100km: spd > 0 ? 26.0 : 2.0,
+              engineLoadPercent: live?.engineLoadPct ?? 0,
+              throttlePercent: 0,
+              coolantTempC: live?.coolantTempC ?? 0,
+              oilPressureBar:
+                live?.oilPressureKpa != null
+                  ? Number((live.oilPressureKpa / 100).toFixed(2))
+                  : 0,
+              intakeAirTempC: 0,
+              boostPressureBar: 0,
+              fuelLevelPercent: live?.fuelLevelPct ?? 0,
+              fuelLiters: 0,
+              instantFuelConsumptionL100km: live?.fuelRateLPerHour ?? 0,
               fuelDropAnomalyDetected: false,
-              adBlueLevelPercent: 82,
-              transmissionGear: spd > 0 ? 'D8' : (ign ? 'N' : 'P'),
+              adBlueLevelPercent: 0,
+              transmissionGear: spd > 0 ? 'D' : (ign ? 'N' : 'P'),
               parkingBrakeEngaged: !ign,
             },
-            activeDtcs: [],
-            breadcrumbs: [
-              { latitude: lat, longitude: lng, altitudeMeters: 45, headingDegrees: 90, speedKmh: spd, timestamp: '12:00:00' },
-            ],
+            activeDtcs: (live?.dtcCodes || []).map((code, idx) => ({
+              id: `dtc-${a.id}-${idx}`,
+              codeString: code,
+              protocol: 'J1939',
+              subsystem: 'ENGINE',
+              severity: 'WARNING',
+              titleFr: `Défaut calculateur ${code}`,
+              technicalDescriptionFr: `Code défaut remonté par le boîtier (${code}).`,
+              timestamp: live?.lastRecordedAt ? new Date(live.lastRecordedAt).toTimeString().split(' ')[0] : '',
+              recommendedWorkshopAction: 'Vérifier le diagnostic OBD/J1939 à l’atelier.',
+            })),
+            breadcrumbs: breadcrumbsFromDb,
           };
         });
 
         setFleet(realFleet);
+        if (initialRealFrames.length > 0) {
+          setRawCanFrames(initialRealFrames.slice(0, 20));
+        }
+        setWsStats({ latencyMs: reqLatency, msgPerSec: initialRealFrames.length });
         if (realFleet.length > 0) {
-          setSelectedVehicleId((prev) => prev || realFleet[0].id);
+          setSelectedVehicleId((prev) =>
+            prev && realFleet.some((v) => v.id === prev) ? prev : realFleet[0].id,
+          );
+        } else {
+          setSelectedVehicleId('');
         }
       } catch (err) {
         console.warn('Mode Réel : Impossible de récupérer les actifs distants, affichage parc vide.', err);
@@ -873,8 +1098,199 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
 
     loadRealFleet();
 
-    // Rafraîchissement périodique du flux réel Traccar
+    const applyIncomingEvents = (incomingEvents: Array<Record<string, any>>) => {
+      if (!incomingEvents || incomingEvents.length === 0) return;
+      const byVehicleId = new Map<string, Record<string, any>>();
+      for (const evt of incomingEvents) {
+        if (evt.vehicleId) byVehicleId.set(String(evt.vehicleId), evt);
+      }
+      if (byVehicleId.size === 0) return;
+
+      const newFrames: CanRawFrame[] = [];
+      for (const evt of byVehicleId.values()) {
+        const tsStr = evt.time ? new Date(evt.time).toISOString().substring(11, 23) : new Date().toISOString().substring(11, 23);
+        if (evt.engineRpm != null) {
+          newFrames.push({
+            id: `sse-rpm-${evt.vehicleId}-${Date.now()}`,
+            timestamp: tsStr,
+            canIdHex: '0x0CF00400',
+            pgn: 61444,
+            name: `EEC1 (${evt.deviceImei || evt.vehicleId})`,
+            payloadHex: 'LIVE TELEMETRY STREAM',
+            decodedField: `RPM: ${evt.engineRpm} tr/min • Vitesse: ${Math.round(Number(evt.speedKmh || 0))} km/h`,
+          });
+        }
+        if (evt.coolantTempC != null || evt.fuelLevelPct != null || evt.oilPressureKpa != null) {
+          newFrames.push({
+            id: `sse-eng-${evt.vehicleId}-${Date.now()}`,
+            timestamp: tsStr,
+            canIdHex: '0x18FEEE00',
+            pgn: 65262,
+            name: `ET1/EFL (${evt.deviceImei || evt.vehicleId})`,
+            payloadHex: 'LIVE CAN TELEMETRY',
+            decodedField: [
+              evt.coolantTempC != null ? `Eau: ${evt.coolantTempC}°C` : null,
+              evt.fuelLevelPct != null ? `Carb: ${evt.fuelLevelPct}%` : null,
+              evt.oilPressureKpa != null ? `Huile: ${(Number(evt.oilPressureKpa) / 100).toFixed(2)} bar` : null,
+            ]
+              .filter(Boolean)
+              .join(' • '),
+          });
+        }
+      }
+      if (newFrames.length > 0) {
+        setRawCanFrames((prev) => [...newFrames, ...prev].slice(0, 20));
+      }
+      setWsStats((prev) => ({
+        latencyMs: 12,
+        msgPerSec: prev.msgPerSec + byVehicleId.size,
+      }));
+
+      setFleet((prev) =>
+        prev.map((v) => {
+          const evt = byVehicleId.get(v.id);
+          if (!evt) return v;
+          const lat = Number(evt.latitude);
+          const lng = Number(evt.longitude);
+          const hasGps = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+          const spd = Number(evt.speedKmh ?? v.gps.speedKmh ?? 0);
+          const ign = Boolean(evt.ignitionOn);
+          const nextHeading = evt.headingDeg != null ? Number(evt.headingDeg) : v.gps.headingDegrees;
+          const nextAlt = evt.altitudeM != null ? Number(evt.altitudeM) : v.gps.altitudeMeters;
+          const nowTime = evt.time ? new Date(evt.time).toTimeString().split(' ')[0] : new Date().toTimeString().split(' ')[0];
+          const extra = (evt.extraIotSensors || {}) as Record<string, unknown>;
+          const nextBreadcrumbs = hasGps
+            ? [
+                ...v.breadcrumbs.slice(-29),
+                {
+                  latitude: lat,
+                  longitude: lng,
+                  altitudeMeters: nextAlt,
+                  headingDegrees: nextHeading,
+                  speedKmh: spd,
+                  timestamp: nowTime,
+                },
+              ]
+            : v.breadcrumbs;
+
+          return {
+            ...v,
+            hasGpsFix: hasGps || v.hasGpsFix,
+            hasTelematicsPing: true,
+            vin: typeof extra.vin === 'string' && extra.vin.trim() ? extra.vin.trim() : v.vin,
+            odometerKm: evt.odometerKm != null ? Number(evt.odometerKm) : v.odometerKm,
+            status: v.dvirStatus?.isBlocked
+              ? 'DTC_CRITICAL'
+              : ign && spd > 0
+                ? 'MOTION'
+                : ign
+                  ? 'IDLE_WARNING'
+                  : 'PARKED_OFF',
+            currentSite: hasGps ? 'Position GPS Temps Réel' : v.currentSite,
+            telemetryMode:
+              evt.engineRpm != null || evt.coolantTempC != null ? 'MODE_2_FULL_CAN' : 'MODE_1_GPS_ONLY',
+            gps: {
+              latitude: hasGps ? lat : v.gps.latitude,
+              longitude: hasGps ? lng : v.gps.longitude,
+              altitudeMeters: nextAlt,
+              headingDegrees: nextHeading,
+              speedKmh: spd,
+            },
+            hardware: {
+              ...v.hardware,
+              satellitesCount: extra.satellitesCount != null ? Number(extra.satellitesCount) : v.hardware.satellitesCount,
+              hdop: extra.hdop != null ? Number(extra.hdop) : v.hardware.hdop,
+              rssiGsmDbm: extra.gsmSignalLevel != null ? Number(extra.gsmSignalLevel) : v.hardware.rssiGsmDbm,
+              batteryVoltageV:
+                evt.batteryMv != null ? Number((Number(evt.batteryMv) / 1000).toFixed(2)) : v.hardware.batteryVoltageV,
+              cellularOperator: evt.sourceProvider ? `${evt.sourceProvider} Stream` : v.hardware.cellularOperator,
+              lastPingSecondsAgo: 0.2,
+            },
+            can: {
+              ...v.can,
+              wheelSpeedKmh: spd,
+              engineRpm: evt.engineRpm != null ? Number(evt.engineRpm) : v.can.engineRpm,
+              engineLoadPercent: evt.engineLoadPct != null ? Number(evt.engineLoadPct) : v.can.engineLoadPercent,
+              coolantTempC: evt.coolantTempC != null ? Number(evt.coolantTempC) : v.can.coolantTempC,
+              fuelLevelPercent: evt.fuelLevelPct != null ? Number(evt.fuelLevelPct) : v.can.fuelLevelPercent,
+              oilPressureBar:
+                evt.oilPressureKpa != null
+                  ? Number((Number(evt.oilPressureKpa) / 100).toFixed(2))
+                  : v.can.oilPressureBar,
+              instantFuelConsumptionL100km:
+                evt.fuelRateLPerHour != null ? Number(evt.fuelRateLPerHour) : v.can.instantFuelConsumptionL100km,
+              transmissionGear: spd > 0 ? 'D' : (ign ? 'N' : 'P'),
+              parkingBrakeEngaged: !ign,
+            },
+            breadcrumbs: nextBreadcrumbs,
+          };
+        }),
+      );
+    };
+
+    // Flux temps réel SSE multi-boîtiers (Header Bearer JWT, reconnexion automatique)
+    let sseStopped = false;
+    let sseAbort: AbortController | null = null;
+    let sseReconnectTimer: NodeJS.Timeout | null = null;
+    const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+    const connectSse = async () => {
+      if (sseStopped) return;
+      const token = AuthClient.getToken();
+      if (!token) return;
+
+      sseAbort = new AbortController();
+      try {
+        const res = await fetch(`${apiBaseUrl}/telematics/stream`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'text/event-stream',
+          },
+          signal: sseAbort.signal,
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`SSE HTTP ${res.status}`);
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (!sseStopped) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+          for (const frame of frames) {
+            const dataLine = frame
+              .split('\n')
+              .find((l) => l.startsWith('data:'));
+            if (!dataLine) continue;
+            try {
+              const parsed = JSON.parse(dataLine.slice(5).trim());
+              if (Array.isArray(parsed)) {
+                applyIncomingEvents(parsed);
+              }
+            } catch {
+              // ignore malformed SSE chunk
+            }
+          }
+        }
+      } catch {
+        // Reconnexion silencieuse si coupure réseau ou arrêt
+      }
+
+      if (!sseStopped) {
+        sseReconnectTimer = setTimeout(connectSse, 4000);
+      }
+    };
+
+    connectSse();
+
+    // Rafraîchissement de secours allégé toutes les 15s (suspendu si onglet caché)
     liveRefreshInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       const token = AuthClient.getToken();
       if (!token) return;
       TelematicsClient.getFleetLive(token)
@@ -888,59 +1304,104 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
             prev.map((v) => {
               const live = liveMap.get(v.id);
               if (!live) return v;
-              const hasGps = live.latitude != null && live.longitude != null;
+              const hasGps =
+                live.latitude != null &&
+                live.longitude != null &&
+                Number.isFinite(Number(live.latitude)) &&
+                Number.isFinite(Number(live.longitude)) &&
+                !(Number(live.latitude) === 0 && Number(live.longitude) === 0);
               const spd = live.speed != null ? Number(live.speed) : v.gps.speedKmh;
-              const ign = live.ignition ?? (spd > 0);
+              const ign = live.ignition === true;
+              const pingAgeSec = live.lastRecordedAt
+                ? Math.max(0.1, (Date.now() - new Date(live.lastRecordedAt).getTime()) / 1000)
+                : v.hardware.lastPingSecondsAgo;
+              const hasBoundDevice = Boolean(live.deviceId);
+              const isStale = hasBoundDevice && (!live.lastRecordedAt || pingAgeSec > 900);
               const updatedVhi = live.vhiScore != null ? Number(live.vhiScore) : v.vhiHealthScore;
               const updatedStatus = live.vhiStatus || v.vhiStatus;
               const updatedBottleneck = live.bottleneckComponent || v.bottleneckComponent;
               const isVeto = updatedStatus === 'CRITIQUE_VETO' || updatedVhi <= 35;
-              const updatedOrgans = live.vhiScore != null
-                ? buildOrganDetails(updatedVhi, updatedBottleneck || 'cylinderHead', isVeto)
-                : v.organDetails;
+              const updatedOrgans =
+                mapRealPhysicsStateToOrgans(live.physicsState) ?? v.organDetails;
+              const nextPlate = (live.assetCode || '').trim() || v.registrationNumber;
+              const nextName = (live.assetName || '').trim() || v.assetName;
 
               return {
                 ...v,
+                registrationNumber: nextPlate,
+                assetName: nextName,
+                wilayaCode: extractWilayaFromPlate(nextPlate) || v.wilayaCode,
+                vin: live.vin || v.vin,
+                hasGpsFix: hasGps || v.hasGpsFix,
+                hasTelematicsPing: Boolean(live.lastRecordedAt) || v.hasTelematicsPing,
+                odometerKm: live.currentMeterValue || v.odometerKm,
                 vhiHealthScore: updatedVhi,
                 vhiStatus: updatedStatus,
                 bottleneckComponent: updatedBottleneck,
-                bottleneckScore: updatedOrgans?.[updatedBottleneck || 'cylinderHead']?.healthScore ?? v.bottleneckScore,
+                bottleneckScore:
+                  updatedOrgans?.[updatedBottleneck || 'cylinderHead']?.healthScore ?? v.bottleneckScore,
                 hardVetoTriggered: isVeto,
                 hardVetoOrgan: isVeto ? (updatedBottleneck || 'cylinderHead') : null,
                 organDetails: updatedOrgans,
-                status: ign && spd > 0 ? 'MOTION' : (ign ? 'IDLE_WARNING' : 'PARKED_OFF'),
+                status: v.dvirStatus?.isBlocked
+                  ? 'DTC_CRITICAL'
+                  : isStale
+                    ? 'OFFLINE'
+                    : ign && spd > 0
+                      ? 'MOTION'
+                      : ign
+                        ? 'IDLE_WARNING'
+                        : 'PARKED_OFF',
                 gps: {
                   ...v.gps,
                   latitude: hasGps ? Number(live.latitude) : v.gps.latitude,
                   longitude: hasGps ? Number(live.longitude) : v.gps.longitude,
+                  altitudeMeters: live.altitude != null ? Number(live.altitude) : v.gps.altitudeMeters,
+                  headingDegrees: live.course != null ? Number(live.course) : v.gps.headingDegrees,
                   speedKmh: spd,
                 },
                 hardware: {
                   ...v.hardware,
-                  lastPingSecondsAgo: live.lastRecordedAt
-                    ? Math.max(0.1, (Date.now() - new Date(live.lastRecordedAt).getTime()) / 1000)
-                    : v.hardware.lastPingSecondsAgo,
+                  satellitesCount: live.satellitesCount ?? v.hardware.satellitesCount,
+                  hdop: live.hdop ?? v.hardware.hdop,
+                  rssiGsmDbm: live.gsmSignalDbm ?? v.hardware.rssiGsmDbm,
+                  batteryVoltageV: live.batteryVoltageV ?? v.hardware.batteryVoltageV,
+                  cellularOperator: live.sourceProvider
+                    ? `${live.sourceProvider} Gateway`
+                    : v.hardware.cellularOperator,
+                  lastPingSecondsAgo: pingAgeSec,
                 },
                 can: {
                   ...v.can,
                   wheelSpeedKmh: spd,
-                  engineRpm: ign ? (spd > 0 ? 1450 : 850) : 0,
+                  engineRpm: live.engineRpm ?? v.can.engineRpm,
+                  engineLoadPercent: live.engineLoadPct ?? v.can.engineLoadPercent,
+                  coolantTempC: live.coolantTempC ?? v.can.coolantTempC,
+                  fuelLevelPercent: live.fuelLevelPct ?? v.can.fuelLevelPercent,
+                  instantFuelConsumptionL100km: live.fuelRateLPerHour ?? v.can.instantFuelConsumptionL100km,
+                  oilPressureBar:
+                    live.oilPressureKpa != null
+                      ? Number((live.oilPressureKpa / 100).toFixed(2))
+                      : v.can.oilPressureBar,
                 },
               };
             })
           );
         })
         .catch(() => { });
-    }, 5000);
+    }, 15000);
 
     return () => {
+      sseStopped = true;
+      sseAbort?.abort();
+      if (sseReconnectTimer) clearTimeout(sseReconnectTimer);
       if (liveRefreshInterval) clearInterval(liveRefreshInterval);
     };
   }, [isDemoMode]);
 
-  // Mise à jour de cinématique GPS et fluctuation réaliste des PIDs CAN
+  // Mise à jour de cinématique GPS et fluctuation réaliste des PIDs CAN (MODE DÉMO UNIQUEMENT)
   useEffect(() => {
-    if (!isPlaying || (!isDemoMode && fleet.length === 0)) return;
+    if (!isDemoMode || !isPlaying) return;
 
     const interval = setInterval(() => {
       // 1. Simuler latence WS avec micro-variation
@@ -1024,7 +1485,7 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
             timestamp: nowStr,
           };
 
-          const updatedBreadcrumbs = [...vehicle.breadcrumbs.slice(-25), newPoint];
+          const updatedBreadcrumbs = [...vehicle.breadcrumbs.slice(-14), newPoint];
 
           return {
             ...vehicle,
@@ -1095,24 +1556,27 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
           timestamp: nowHexTime,
           ...chosen,
         },
-        ...prev.slice(0, 40),
+        ...prev.slice(0, 19),
       ]);
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isPlaying]);
+  }, [isDemoMode, isPlaying]);
 
-  // Statistiques globales de flotte
-  const aggregateStats: FleetAggregateStats = {
-    totalVehicles: fleet.length,
-    inMotion: fleet.filter((v) => v.status === 'MOTION').length,
-    idling: fleet.filter((v) => v.status === 'IDLE_WARNING').length,
-    dtcCritical: fleet.filter((v) => v.status === 'DTC_CRITICAL').length,
-    dvirBlockedCount: fleet.filter((v) => v.dvirStatus?.isBlocked).length,
-    offline: fleet.filter((v) => v.status === 'OFFLINE').length,
-    wsLatencyMs: wsStats.latencyMs,
-    msgPerSecond: wsStats.msgPerSec,
-  };
+  // Statistiques globales de flotte mémoïsées
+  const aggregateStats: FleetAggregateStats = useMemo(
+    () => ({
+      totalVehicles: fleet.length,
+      inMotion: fleet.filter((v) => v.status === 'MOTION').length,
+      idling: fleet.filter((v) => v.status === 'IDLE_WARNING').length,
+      dtcCritical: fleet.filter((v) => v.status === 'DTC_CRITICAL').length,
+      dvirBlockedCount: fleet.filter((v) => v.dvirStatus?.isBlocked).length,
+      offline: fleet.filter((v) => v.status === 'OFFLINE').length,
+      wsLatencyMs: wsStats.latencyMs,
+      msgPerSecond: wsStats.msgPerSec,
+    }),
+    [fleet, wsStats.latencyMs, wsStats.msgPerSec],
+  );
 
   // Véhicule actif inspecté
   const selectedVehicle = fleet.find((v) => v.id === selectedVehicleId) || fleet[0];
@@ -1208,6 +1672,6 @@ export function useTelemetryStream(options?: { isDemoMode?: boolean }) {
     injectCriticalDtc,
     triggerFuelTheftAnomaly,
     toggleDvirBlock,
-    geofences: SOVEREIGN_GEOFENCES,
+    geofences: isDemoMode ? SOVEREIGN_GEOFENCES : [],
   };
 }

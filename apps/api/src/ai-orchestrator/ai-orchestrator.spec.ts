@@ -3,6 +3,8 @@ import { DeterministicFleetToolsService } from './services/deterministic-fleet-t
 import { DraftActionManagerService } from './services/draft-action-manager.service';
 import { QwenOrchestratorService } from './services/qwen-orchestrator.service';
 import { AiOrchestratorController } from './ai-orchestrator.controller';
+import { JwtAuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
 
 describe('AI Orchestrator Module (Pilier 2 - Function Calling & Draft-Commit)', () => {
   let deterministicTools: DeterministicFleetToolsService;
@@ -18,7 +20,12 @@ describe('AI Orchestrator Module (Pilier 2 - Function Calling & Draft-Commit)', 
         DraftActionManagerService,
         QwenOrchestratorService,
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     deterministicTools = module.get<DeterministicFleetToolsService>(DeterministicFleetToolsService);
     draftManager = module.get<DraftActionManagerService>(DraftActionManagerService);
@@ -105,7 +112,7 @@ describe('AI Orchestrator Module (Pilier 2 - Function Calling & Draft-Commit)', 
       expect(commitRes.execution_receipt.work_order_id).toMatch(/^OT-2026-\d{4}$/);
       expect(commitRes.execution_receipt.statut_atelier).toBe('ASSIGNE_CHEF_ATELIER');
 
-      const updatedDraft = draftManager.getDraft(draft.draft_id);
+      const updatedDraft = await draftManager.getDraft(draft.draft_id);
       expect(updatedDraft?.status).toBe('COMMITTED');
     });
 
@@ -124,7 +131,7 @@ describe('AI Orchestrator Module (Pilier 2 - Function Calling & Draft-Commit)', 
       const rejectRes = await draftManager.rejectDraft(draft.draft_id, 'chef-parc@docteurflotte.dz', 'Fausse alerte pente');
       expect(rejectRes.rejected).toBe(true);
 
-      const updatedDraft = draftManager.getDraft(draft.draft_id);
+      const updatedDraft = await draftManager.getDraft(draft.draft_id);
       expect(updatedDraft?.status).toBe('REJECTED');
     });
   });
@@ -146,9 +153,18 @@ describe('AI Orchestrator Module (Pilier 2 - Function Calling & Draft-Commit)', 
       expect(res.actions_en_attente_commit[0].status).toBe('PENDING_APPROVAL');
       expect(res.actions_en_attente_commit[0].ui_summary_card.fields['Système']).toBe('ELECTRIQUE_ALTERNATEUR');
 
-      // Operator commits the draft through the controller endpoint
+      // Operator cannot self-commit (SoD check)
       const draftId = res.actions_en_attente_commit[0].draft_id;
-      const commitRes = await controller.commitPendingAction(draftId, {}, { user: { email: 'chef-parc@docteurflotte.dz' }, tenantId: 'tenant-default' });
+      await expect(
+        controller.commitPendingAction(draftId, {}, { user: { email: 'chef-parc@docteurflotte.dz' }, tenantId: 'tenant-default' } as any),
+      ).rejects.toThrow();
+
+      // Independent approver commits the draft through the controller endpoint
+      const commitRes = await controller.commitPendingAction(
+        draftId,
+        {},
+        { user: { email: 'directeur-logistique@docteurflotte.dz' }, tenantId: 'tenant-default' } as any,
+      );
       expect(commitRes.committed).toBe(true);
       expect(commitRes.execution_receipt.work_order_id).toBeDefined();
     });

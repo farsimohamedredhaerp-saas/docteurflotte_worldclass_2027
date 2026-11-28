@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException, Logger, Optional } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import { AssetEngineHourLog, RecordEngineHourLogDto, EngineHourSource } from '@docteurflotte/contracts';
 import { OperationalFiscalBridgeService } from '../../fiscal-compliance/services/operational-fiscal-bridge.service';
 
@@ -52,137 +52,139 @@ export class EngineHoursService {
       throw new BadRequestException('La valeur des heures moteur doit être un nombre positif ou nul.');
     }
 
-    // 1. Vérification Asset Racine
-    const assetRes = await this.db.query(
-      `SELECT id, status, tenant_id FROM assets WHERE id = $1`,
-      [dto.assetId],
-    );
-    if (assetRes.rows.length === 0) {
-      throw new NotFoundException(`Actif introuvable: ${dto.assetId}`);
-    }
-    if (assetRes.rows[0].tenant_id !== tenantId) {
-      throw new BadRequestException("Violation d'étanchéité multi-tenant : actif non autorisé.");
-    }
-    if (assetRes.rows[0].status === 'DECOMMISSIONED') {
-      throw new BadRequestException('Impossible d’enregistrer des heures moteur pour un actif décommissionné.');
-    }
-
-    // 2. Vérification Chantier
-    const siteRes = await this.db.query(
-      `SELECT id FROM site_workspaces WHERE id = $1 AND tenant_id = $2`,
-      [dto.siteId, tenantId],
-    );
-    if (siteRes.rows.length === 0) {
-      throw new NotFoundException(`Chantier introuvable: ${dto.siteId}`);
-    }
-
-    // 3. Contrôle anti-régression : recherche du dernier relevé de cet actif
-    const lastLogSql = `
-      SELECT hours_value FROM asset_engine_hour_logs
-      WHERE tenant_id = $1 AND asset_id = $2
-      ORDER BY recorded_at DESC, created_at DESC
-      LIMIT 1
-    `;
-    const lastLogRes = await this.db.query<{ hours_value: string | number }>(lastLogSql, [tenantId, dto.assetId]);
-
-    let deltaHours = 0;
-    if (lastLogRes.rows.length > 0) {
-      const lastHours = Number(lastLogRes.rows[0].hours_value);
-      if (dto.hoursValue < lastHours) {
-        throw new BadRequestException(
-          `Régression horaire interdite : le compteur indiqué (${dto.hoursValue} h) est inférieur au dernier relevé enregistré (${lastHours} h).`,
-        );
-      }
-      deltaHours = Number((dto.hoursValue - lastHours).toFixed(2));
-    }
-
-    // 4. Calcul dynamique du coût multi-carburants et fluides
-    const fuelType = (dto.fuelType || 'GASOIL').toUpperCase();
-    let fuelPrice = 29.01; // fallback Gasoil Naftal Algérie
-    if (fuelType === 'SIRGHAZ_GPL' || fuelType === 'GPL') {
-      fuelPrice = 9.0;
-    } else if (fuelType === 'ESSENCE_SP' || fuelType === 'ESSENCE') {
-      fuelPrice = 45.62;
-    }
-
-    try {
-      const fuelPriceSql = `
-        SELECT price_per_liter_dzd FROM platform_fiscal_fuel_prices
-        WHERE fuel_type = $1
-        ORDER BY effective_date DESC LIMIT 1
-      `;
-      const priceRes = await this.db.query<{ price_per_liter_dzd: string | number }>(fuelPriceSql, [fuelType]);
-      if (priceRes.rows.length > 0) {
-        fuelPrice = Number(priceRes.rows[0].price_per_liter_dzd);
-      }
-    } catch {
-      // Table non configurée
-    }
-
-    const fuelConsumed = dto.fuelConsumedLiters || 0;
-    const fuelCostDzd = Number((fuelConsumed * fuelPrice).toFixed(2));
-
-    // Fluides additionnels : Huile Hydraulique (350 DA/L), Huile Moteur (420 DA/L), AdBlue (120 DA/L)
-    const hydLiters = dto.hydraulicOilLiters || 0;
-    const hydCostDzd = Number((hydLiters * 350.0).toFixed(2));
-
-    const engLiters = dto.engineOilLiters || 0;
-    const engCostDzd = Number((engLiters * 420.0).toFixed(2));
-
-    const adblueLiters = dto.adblueLiters || 0;
-    const adblueCostDzd = Number((adblueLiters * 120.0).toFixed(2));
-
-    const coolantLiters = dto.coolantLiters || 0;
-    const totalConsumablesCostDzd = Number((fuelCostDzd + hydCostDzd + engCostDzd + adblueCostDzd).toFixed(2));
-
-    // 5. Enregistrement du relevé enrichi multi-fluides
-    const insertSql = `
-      INSERT INTO asset_engine_hour_logs (
-        tenant_id, asset_id, site_id, hours_value, delta_hours_since_last,
-        source, fuel_type, fuel_consumed_liters, fuel_cost_dzd,
-        hydraulic_oil_liters, hydraulic_oil_cost_dzd,
-        engine_oil_liters, engine_oil_cost_dzd,
-        adblue_liters, adblue_cost_dzd, coolant_liters, total_consumables_cost_dzd,
-        work_description, operator_name, is_validated
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, TRUE)
-      RETURNING *
-    `;
-    const params = [
-      tenantId,
-      dto.assetId,
-      dto.siteId,
-      dto.hoursValue,
-      deltaHours,
-      dto.source || EngineHourSource.MANUAL,
-      fuelType,
-      fuelConsumed,
-      fuelCostDzd,
-      hydLiters,
-      hydCostDzd,
-      engLiters,
-      engCostDzd,
-      adblueLiters,
-      adblueCostDzd,
-      coolantLiters,
-      totalConsumablesCostDzd,
-      dto.workDescription || null,
-      dto.operatorName || null,
-    ];
-
-    const res = await this.db.query<EngineHourRow>(insertSql, params);
-
-    // 6. Synchronisation optionnelle avec meter_readings de l'actif
-    try {
-      await this.db.query(
-        `INSERT INTO meter_readings (tenant_id, asset_id, reading_type, value, recorded_at)
-         VALUES ($1, $2, 'HOURS', $3, NOW())`,
-        [tenantId, dto.assetId, dto.hoursValue],
+    const log = await runInTenantContext(this.db, tenantId, async (client) => {
+      // 1. Vérification Asset Racine
+      const assetRes = await client.query(
+        `SELECT id, status, tenant_id FROM assets WHERE id = $1`,
+        [dto.assetId],
       );
-    } catch {
-      // Ignorer si la table n'accepte pas ce format
-    }
+      if (assetRes.rows.length === 0) {
+        throw new NotFoundException(`Actif introuvable: ${dto.assetId}`);
+      }
+      if (assetRes.rows[0].tenant_id !== tenantId) {
+        throw new BadRequestException("Violation d'étanchéité multi-tenant : actif non autorisé.");
+      }
+      if (assetRes.rows[0].status === 'DECOMMISSIONED') {
+        throw new BadRequestException('Impossible d’enregistrer des heures moteur pour un actif décommissionné.');
+      }
 
-    const log = this.mapRow(res.rows[0]);
+      // 2. Vérification Chantier
+      const siteRes = await client.query(
+        `SELECT id FROM site_workspaces WHERE id = $1 AND tenant_id = $2`,
+        [dto.siteId, tenantId],
+      );
+      if (siteRes.rows.length === 0) {
+        throw new NotFoundException(`Chantier introuvable: ${dto.siteId}`);
+      }
+
+      // 3. Contrôle anti-régression : recherche du dernier relevé de cet actif
+      const lastLogSql = `
+        SELECT hours_value FROM asset_engine_hour_logs
+        WHERE tenant_id = $1 AND asset_id = $2
+        ORDER BY recorded_at DESC, created_at DESC
+        LIMIT 1
+      `;
+      const lastLogRes = await client.query<{ hours_value: string | number }>(lastLogSql, [tenantId, dto.assetId]);
+
+      let deltaHours = 0;
+      if (lastLogRes.rows.length > 0) {
+        const lastHours = Number(lastLogRes.rows[0].hours_value);
+        if (dto.hoursValue < lastHours) {
+          throw new BadRequestException(
+            `Régression horaire interdite : le compteur indiqué (${dto.hoursValue} h) est inférieur au dernier relevé enregistré (${lastHours} h).`,
+          );
+        }
+        deltaHours = Number((dto.hoursValue - lastHours).toFixed(2));
+      }
+
+      // 4. Calcul dynamique du coût multi-carburants et fluides
+      const fuelType = (dto.fuelType || 'GASOIL').toUpperCase();
+      let fuelPrice = 29.01; // fallback Gasoil Naftal Algérie
+      if (fuelType === 'SIRGHAZ_GPL' || fuelType === 'GPL') {
+        fuelPrice = 9.0;
+      } else if (fuelType === 'ESSENCE_SP' || fuelType === 'ESSENCE') {
+        fuelPrice = 45.62;
+      }
+
+      try {
+        const fuelPriceSql = `
+          SELECT price_per_liter_dzd FROM platform_fiscal_fuel_prices
+          WHERE fuel_type = $1
+          ORDER BY effective_date DESC LIMIT 1
+        `;
+        const priceRes = await client.query<{ price_per_liter_dzd: string | number }>(fuelPriceSql, [fuelType]);
+        if (priceRes.rows.length > 0) {
+          fuelPrice = Number(priceRes.rows[0].price_per_liter_dzd);
+        }
+      } catch {
+        // Table non configurée
+      }
+
+      const fuelConsumed = dto.fuelConsumedLiters || 0;
+      const fuelCostDzd = Number((fuelConsumed * fuelPrice).toFixed(2));
+
+      // Fluides additionnels : Huile Hydraulique (350 DA/L), Huile Moteur (420 DA/L), AdBlue (120 DA/L)
+      const hydLiters = dto.hydraulicOilLiters || 0;
+      const hydCostDzd = Number((hydLiters * 350.0).toFixed(2));
+
+      const engLiters = dto.engineOilLiters || 0;
+      const engCostDzd = Number((engLiters * 420.0).toFixed(2));
+
+      const adblueLiters = dto.adblueLiters || 0;
+      const adblueCostDzd = Number((adblueLiters * 120.0).toFixed(2));
+
+      const coolantLiters = dto.coolantLiters || 0;
+      const totalConsumablesCostDzd = Number((fuelCostDzd + hydCostDzd + engCostDzd + adblueCostDzd).toFixed(2));
+
+      // 5. Enregistrement du relevé enrichi multi-fluides
+      const insertSql = `
+        INSERT INTO asset_engine_hour_logs (
+          tenant_id, asset_id, site_id, hours_value, delta_hours_since_last,
+          source, fuel_type, fuel_consumed_liters, fuel_cost_dzd,
+          hydraulic_oil_liters, hydraulic_oil_cost_dzd,
+          engine_oil_liters, engine_oil_cost_dzd,
+          adblue_liters, adblue_cost_dzd, coolant_liters, total_consumables_cost_dzd,
+          work_description, operator_name, is_validated
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, TRUE)
+        RETURNING *
+      `;
+      const params = [
+        tenantId,
+        dto.assetId,
+        dto.siteId,
+        dto.hoursValue,
+        deltaHours,
+        dto.source || EngineHourSource.MANUAL,
+        fuelType,
+        fuelConsumed,
+        fuelCostDzd,
+        hydLiters,
+        hydCostDzd,
+        engLiters,
+        engCostDzd,
+        adblueLiters,
+        adblueCostDzd,
+        coolantLiters,
+        totalConsumablesCostDzd,
+        dto.workDescription || null,
+        dto.operatorName || null,
+      ];
+
+      const res = await client.query<EngineHourRow>(insertSql, params);
+
+      // 6. Synchronisation optionnelle avec meter_readings de l'actif
+      try {
+        await client.query(
+          `INSERT INTO meter_readings (tenant_id, asset_id, reading_type, value, recorded_at)
+           VALUES ($1, $2, 'HOURS', $3, NOW())`,
+          [tenantId, dto.assetId, dto.hoursValue],
+        );
+      } catch {
+        // Ignorer si la table n'accepte pas ce format
+      }
+
+      return this.mapRow(res.rows[0]);
+    });
 
     // 7. Pontage comptable et fiscal automatique du carburant engin de chantier
     if (this.fiscalBridge && log.fuelConsumedLiters && log.fuelConsumedLiters > 0) {
@@ -224,7 +226,9 @@ export class EngineHoursService {
       queryParams.push(params.limit);
     }
 
-    const res = await this.db.query<EngineHourRow>(sql, queryParams);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<EngineHourRow>(sql, queryParams),
+    );
     return res.rows.map((r) => this.mapRow(r));
   }
 

@@ -8,6 +8,13 @@ import {
   PreComputedContextGraphPayload,
 } from '@docteurflotte/contracts';
 import { OllamaSovereignService } from '../../copilot/ollama-sovereign.service';
+import { ValhallaClientService } from '../../routing/valhalla-client.service';
+import { DatabaseService, runInSystemContext, runInTenantContext } from '../../database/database.service';
+import { OperationalEvidenceService } from '../../evidence/operational-evidence.service';
+import { EvidenceLevel } from '../../decisions/decisions.service';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SYSTEM_CUSUM_TENANT_FALLBACK = '00000000-0000-0000-0000-000000000000';
 
 export interface FuelIncidentEvaluationInput {
   eventId?: string;
@@ -21,7 +28,7 @@ export interface FuelIncidentEvaluationInput {
     wilayaCode: number;
     wilayaName: string;
     roadName: string;
-    roadGradePercent: number; // Pente routière issue de Valhalla (ex: 11.5%)
+    roadGradePercent?: number; // Pente routière issue de Valhalla (résolue via /height si absente)
   };
   telemetry: {
     speedKmh: number;
@@ -60,12 +67,29 @@ const WILAYA_AR_MAP: Record<number, string> = {
 @Injectable()
 export class CusumLegalClerkService {
   private readonly logger = new Logger(CusumLegalClerkService.name);
-  private readonly reportsStore = new Map<string, BilingualLegalAuditReport>();
-  private readonly hmacSecret = process.env.CUSUM_HMAC_SECRET || 'docteurflotte-sovereign-cusum-secret-dz-2027';
+  private readonly jestFallbackStore = new Map<string, BilingualLegalAuditReport>();
+  private readonly hmacSecret: string;
 
   constructor(
     @Optional() private readonly ollamaService?: OllamaSovereignService,
-  ) {}
+    @Optional() private readonly valhallaClient?: ValhallaClientService,
+    @Optional() private readonly db?: DatabaseService,
+    @Optional() private readonly evidenceService?: OperationalEvidenceService,
+  ) {
+    const envSecret = process.env.CUSUM_HMAC_SECRET?.trim();
+    if (process.env.NODE_ENV === 'production' && !envSecret) {
+      throw new Error(
+        'FATAL SECURITY: CUSUM_HMAC_SECRET est obligatoire en environnement de production.',
+      );
+    }
+    this.hmacSecret = envSecret || 'docteurflotte-sovereign-cusum-secret-dz-2027';
+  }
+
+  private isJestFallbackOnly(): boolean {
+    if (this.db) return false;
+    if (process.env.JEST_WORKER_ID !== undefined) return true;
+    throw new Error('DatabaseService est requis pour CusumLegalClerkService hors environnement Jest.');
+  }
 
   /**
    * Construit le Pre-Computed Context Graph déterministe (Zéro LLM sur les calculs)
@@ -79,10 +103,14 @@ export class CusumLegalClerkService {
     const initialLevel = rawLevels.length > 0 ? rawLevels[0] : capacity;
     const finalLevel = rawLevels.length > 0 ? rawLevels[rawLevels.length - 1] : initialLevel;
     const rawDropLiters = Number(Math.max(0, initialLevel - finalLevel).toFixed(2));
+    const resolvedRoadGradePercent =
+      typeof input.location.roadGradePercent === 'number' && Number.isFinite(input.location.roadGradePercent)
+        ? input.location.roadGradePercent
+        : 0;
 
     // 1. Calcul de la correction topographique (Pente Valhalla & Dévers géométrique)
     const slopeCorrection = calculateTankSlopeCorrection({
-      roadGradePercent: input.location.roadGradePercent,
+      roadGradePercent: resolvedRoadGradePercent,
       tankCapacityLiters: capacity,
       measuredDropLiters: rawDropLiters,
       tankLengthMeters: input.fuelReading.tankLengthMeters ?? 1.6,
@@ -141,7 +169,7 @@ export class CusumLegalClerkService {
         wilayaCode: input.location.wilayaCode,
         wilayaName: input.location.wilayaName,
         roadName: input.location.roadName,
-        roadGradePercent: input.location.roadGradePercent,
+        roadGradePercent: resolvedRoadGradePercent,
       },
       telemetry: {
         speedKmh: input.telemetry.speedKmh,
@@ -172,8 +200,29 @@ export class CusumLegalClerkService {
   /**
    * Rédige le rapport juridique d'inculpation / classement bilingue (Greffier Juridique)
    */
-  async generateAuditReport(input: FuelIncidentEvaluationInput): Promise<BilingualLegalAuditReport> {
-    const graph = this.buildPreComputedGraph(input);
+  async generateAuditReport(
+    input: FuelIncidentEvaluationInput,
+    tenantId?: string,
+  ): Promise<BilingualLegalAuditReport> {
+    let enrichedInput = input;
+    if (
+      (input.location.roadGradePercent === undefined || input.location.roadGradePercent === null) &&
+      this.valhallaClient
+    ) {
+      const gradeResult = await this.valhallaClient.getRoadGradeAtPoint(
+        input.location.latitude,
+        input.location.longitude,
+      );
+      enrichedInput = {
+        ...input,
+        location: {
+          ...input.location,
+          roadGradePercent: gradeResult.roadGradePercent,
+        },
+      };
+    }
+
+    const graph = this.buildPreComputedGraph(enrichedInput);
     const reportId = `PV-CUSUM-${graph.eventId.replace('EVT-CUSUM-', '')}-${Date.now().toString(36).toUpperCase()}`;
     const generatedAt = new Date().toISOString();
 
@@ -208,9 +257,93 @@ export class CusumLegalClerkService {
       hmacSignature,
     };
 
-    this.reportsStore.set(reportId, fullReport);
-    this.logger.log(`[CusumLegalClerk] Rapport ${reportId} généré (Statut: ${status}, Perte: ${graph.fuelData.directLossDzd} DZD)`);
+    if (this.isJestFallbackOnly()) {
+      this.jestFallbackStore.set(reportId, fullReport);
+      this.logger.log(`[CusumLegalClerk] Rapport ${reportId} généré (Statut: ${status}, Perte: ${graph.fuelData.directLossDzd} DZD)`);
+      return fullReport;
+    }
 
+    const sql = `
+      INSERT INTO cusum_audit_reports (
+        report_id, tenant_id, event_id, vehicle_id, vehicle_plate,
+        qualification, confidence_score, status, direct_loss_dzd,
+        corrected_net_drop_liters, french_report, arabic_report,
+        pre_computed_graph, hmac_signature, generated_at
+      ) VALUES (
+        $1, $2::uuid, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11::jsonb, $12::jsonb,
+        $13::jsonb, $14, $15::timestamptz
+      )
+      ON CONFLICT (report_id) DO NOTHING;
+    `;
+    const effectiveTenantId =
+      tenantId && UUID_REGEX.test(tenantId) ? tenantId : SYSTEM_CUSUM_TENANT_FALLBACK;
+    const params = [
+      reportId,
+      effectiveTenantId,
+      graph.eventId,
+      graph.vehicleId,
+      graph.vehiclePlate,
+      fullReport.qualification,
+      fullReport.confidenceScore,
+      fullReport.status,
+      graph.fuelData.directLossDzd,
+      graph.fuelData.correctedNetDropLiters,
+      JSON.stringify(frenchReport),
+      JSON.stringify(arabicReport),
+      JSON.stringify(graph),
+      hmacSignature,
+      generatedAt,
+    ];
+
+    if (tenantId && UUID_REGEX.test(tenantId)) {
+      await runInTenantContext(this.db!, tenantId, async (client) => {
+        await client.query(sql, params);
+        if (this.evidenceService) {
+          await client.query('SAVEPOINT sp_cusum_evidence');
+          try {
+            await this.evidenceService.recordEvidence(
+              {
+                tenantId,
+                sourceType: 'CUSUM_REPORT',
+                sourceRecordId: reportId,
+                assetId: graph.vehicleId,
+                eventId: graph.eventId,
+                evidenceType: `CUSUM_${fullReport.qualification}`,
+                evidenceLevel: EvidenceLevel.P2_DETERMINISTIC_PROOF,
+                originalValue: {
+                  rawDropLiters: graph.fuelData.rawDropLiters,
+                  slopeCorrectionLiters: graph.fuelData.slopeCorrectionLiters,
+                  correctedNetDropLiters: graph.fuelData.correctedNetDropLiters,
+                  directLossDzd: graph.fuelData.directLossDzd,
+                  cusumScore: graph.fuelData.cusumScore,
+                },
+                unit: 'LITERS',
+                context: {
+                  roadGradePercent: graph.location.roadGradePercent,
+                  wilayaCode: graph.location.wilayaCode,
+                  hmacSignature,
+                },
+                observedAt: graph.timestamp,
+                validationStatus: 'VALIDATED',
+                qualityStatus: graph.environmentalEvidence.confidenceScore >= 0.9 ? 'HIGH' : 'MEDIUM',
+                provenance: 'CUSUM_VALHALLA_LEGAL_CLERK',
+                integrityMetadata: { hmacSignature },
+              },
+              client,
+            );
+            await client.query('RELEASE SAVEPOINT sp_cusum_evidence');
+          } catch {
+            await client.query('ROLLBACK TO SAVEPOINT sp_cusum_evidence').catch(() => null);
+          }
+        }
+      });
+    } else {
+      await runInSystemContext(this.db!, (client) => client.query(sql, params));
+    }
+
+    this.logger.log(`[CusumLegalClerk] Rapport ${reportId} persisté en BDD (Statut: ${status}, Perte: ${graph.fuelData.directLossDzd} DZD)`);
     return fullReport;
   }
 
@@ -296,14 +429,63 @@ Indice de certitude physique déterministe : ${(g.environmentalEvidence.confiden
     };
   }
 
-  getReportById(reportId: string): BilingualLegalAuditReport | undefined {
-    return this.reportsStore.get(reportId);
+  private mapReportRow(r: Record<string, any>): BilingualLegalAuditReport {
+    return {
+      reportId: r.report_id,
+      generatedAt:
+        r.generated_at instanceof Date
+          ? r.generated_at.toISOString()
+          : new Date(r.generated_at).toISOString(),
+      qualification: r.qualification,
+      confidenceScore: Number(r.confidence_score),
+      status: r.status,
+      frenchReport: r.french_report,
+      arabicReport: r.arabic_report,
+      preComputedGraph: r.pre_computed_graph,
+      hmacSignature: r.hmac_signature,
+    };
   }
 
-  listReports(): BilingualLegalAuditReport[] {
-    return Array.from(this.reportsStore.values()).sort(
-      (a, b) => new Date(b.generatedAt).getTime() - new Date(a.generatedAt).getTime(),
-    );
+  async getReportById(
+    reportId: string,
+    tenantId?: string,
+  ): Promise<BilingualLegalAuditReport | undefined> {
+    if (this.isJestFallbackOnly()) {
+      return this.jestFallbackStore.get(reportId);
+    }
+    const sql =
+      tenantId && UUID_REGEX.test(tenantId)
+        ? `SELECT * FROM cusum_audit_reports WHERE report_id = $1 AND tenant_id = $2::uuid LIMIT 1`
+        : `SELECT * FROM cusum_audit_reports WHERE report_id = $1 LIMIT 1`;
+    const params =
+      tenantId && UUID_REGEX.test(tenantId) ? [reportId, tenantId] : [reportId];
+
+    const res =
+      tenantId && UUID_REGEX.test(tenantId)
+        ? await runInTenantContext(this.db!, tenantId, (c) => c.query(sql, params))
+        : await runInSystemContext(this.db!, (c) => c.query(sql, params));
+    return res.rows[0] ? this.mapReportRow(res.rows[0]) : undefined;
+  }
+
+  async listReports(tenantId?: string): Promise<BilingualLegalAuditReport[]> {
+    if (this.isJestFallbackOnly()) {
+      return Array.from(this.jestFallbackStore.values()).sort(
+        (a, b) => new Date(b.generatedAt).getTime() - new Date(a.generatedAt).getTime(),
+      );
+    }
+
+    const res =
+      tenantId && UUID_REGEX.test(tenantId)
+        ? await runInTenantContext(this.db!, tenantId, (c) =>
+            c.query(
+              `SELECT * FROM cusum_audit_reports WHERE tenant_id = $1::uuid ORDER BY generated_at DESC LIMIT 100`,
+              [tenantId],
+            ),
+          )
+        : await runInSystemContext(this.db!, (c) =>
+            c.query(`SELECT * FROM cusum_audit_reports ORDER BY generated_at DESC LIMIT 100`),
+          );
+    return res.rows.map((r) => this.mapReportRow(r));
   }
 }
 

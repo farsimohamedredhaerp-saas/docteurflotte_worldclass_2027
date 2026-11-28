@@ -26,11 +26,11 @@ export function TelemetryGauges({ can, gps }: TelemetryGaugesProps) {
   const isRpmOptimal = can.engineRpm >= 1100 && can.engineRpm <= 1650;
   const isRpmRedline = can.engineRpm > 2100;
   const isCoolantWarning = can.coolantTempC > 102;
-  const isOilWarning = can.oilPressureBar < 1.2;
+  const isOilWarning = can.oilPressureBar > 0 && can.oilPressureBar < 1.2;
 
-  // Données synthétiques de mini sparkline 5 minutes pour Coolant et Huile
-  const coolantSparkPoints = [88, 89, 90, 91, 91, 92, 92, can.coolantTempC];
-  const oilSparkPoints = [3.8, 3.7, 3.6, 3.7, 3.6, 3.5, can.oilPressureBar];
+  // Historique minimal basé uniquement sur la mesure courante (zéro série synthétique)
+  const coolantSparkPoints = [can.coolantTempC, can.coolantTempC];
+  const oilSparkPoints = [can.oilPressureBar, can.oilPressureBar];
 
   return (
     <div className="flex flex-col gap-3">
@@ -561,9 +561,9 @@ export function TelemetryGauges({ can, gps }: TelemetryGaugesProps) {
             />
           </div>
           <div className="flex justify-between text-[8px] font-mono mt-1" style={{ color: 'var(--df-cockpit-text-muted)' }}>
-            <span>0 L</span>
-            <span>200 L (50%)</span>
-            <span>400 L Réservoir Principal</span>
+            <span>0%</span>
+            <span>50%</span>
+            <span>100% Niveau Réservoir</span>
           </div>
         </div>
       </div>

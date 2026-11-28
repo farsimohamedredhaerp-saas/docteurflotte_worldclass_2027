@@ -1,6 +1,6 @@
 import { Controller, Get, Req } from '@nestjs/common';
 import { AdminFiscalService } from '../services/admin-fiscal.service';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import { AuthenticatedRequest } from '../../auth/auth.guard';
 
 export interface FuelPriceItem {
@@ -72,29 +72,22 @@ export class ReferenceConfigController {
     });
 
     let tenantRates: SystemReferenceTariffsResponse['tenantEconomicRates'];
-    const headerTenant = req.headers?.['x-tenant-id'];
-    const tenantId =
-      (typeof headerTenant === 'string' ? headerTenant : undefined) ||
-      req.user?.tenantId ||
-      req.tenantId;
+    // Sécurité Zero Trust : ne jamais accepter x-tenant-id client ; uniquement le contexte authentifié par JWT.
+    const tenantId = req.user?.tenantId || req.tenantId;
 
     if (tenantId) {
       try {
-        const pool = this.databaseService.getPool();
-        if (pool) {
-          const res = await pool.query(
-            'SELECT economic_rates FROM tenant_settings WHERE tenant_id = $1',
-            [tenantId],
-          );
-          if (res.rows.length > 0 && res.rows[0].economic_rates) {
-            const er = res.rows[0].economic_rates;
-            tenantRates = {
-              hourlyLaborRate: Number(er.hourlyLaborRate ?? 1500),
-              approvalExpenseThreshold: Number(er.approvalExpenseThreshold ?? 50000),
-              inactionRiskMultiplier: Number(er.inactionRiskMultiplier ?? 2.5),
-              referenceFuelPricePerLiter: Number(er.referenceFuelPricePerLiter ?? dieselPrice),
-            };
-          }
+        const res = await runInTenantContext(this.databaseService, tenantId, (client) =>
+          client.query('SELECT economic_rates FROM tenant_settings WHERE tenant_id = $1', [tenantId]),
+        );
+        if (res.rows.length > 0 && res.rows[0].economic_rates) {
+          const er = res.rows[0].economic_rates;
+          tenantRates = {
+            hourlyLaborRate: Number(er.hourlyLaborRate ?? 1500),
+            approvalExpenseThreshold: Number(er.approvalExpenseThreshold ?? 50000),
+            inactionRiskMultiplier: Number(er.inactionRiskMultiplier ?? 2.5),
+            referenceFuelPricePerLiter: Number(er.referenceFuelPricePerLiter ?? dieselPrice),
+          };
         }
       } catch {
         // Fallback transparent

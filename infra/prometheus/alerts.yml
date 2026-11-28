@@ -1,0 +1,30 @@
+groups:
+  - name: docteurflotte_sre_alerts
+    rules:
+      - alert: DocteurFlotteApiDown
+        expr: up{job="docteurflotte-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API DocteurFlotte injoignable"
+          description: "Le service api:3001 ne répond plus aux scrapes Prometheus depuis plus de 1 minute."
+
+      - alert: TelemetryQueueBacklogHigh
+        expr: queue_depth{state="waiting"} > 5000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "File télématique saturée"
+          description: "Plus de 5000 trames télématiques en attente de traitement."
+
+      - alert: TelemetryReplaySpike
+        expr: rate(replay_attempts[5m]) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pic de tentatives de rejeu télématique"
+          description: "Plus de 5 rejeux/sec détectés sur les webhooks d'ingestion."
+

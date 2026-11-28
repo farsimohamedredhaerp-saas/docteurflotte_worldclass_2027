@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AuthClient } from '@/lib/api-auth';
+import { ROUTES, resolvePostAuthRedirect } from '@/lib/routes';
 import { LoginFormData, UseLoginFormReturn } from '../types';
 
 export function useLoginForm(): UseLoginFormReturn {
@@ -91,8 +92,11 @@ export function useLoginForm(): UseLoginFormReturn {
     if (!demoEnabled) return;
     if (typeof window !== 'undefined') {
       window.localStorage.setItem('df_demo_mode_active', 'true');
+      if (typeof document !== 'undefined') {
+        document.cookie = 'df_demo=1; path=/; max-age=86400; SameSite=Lax';
+      }
     }
-    router.push('/');
+    router.push(ROUTES.DASHBOARD);
   }, [router]);
 
   const handleSubmit = useCallback(
@@ -111,11 +115,14 @@ export function useLoginForm(): UseLoginFormReturn {
 
         AuthClient.saveSession(response);
 
-        if (!response.tenant?.isSetupCompleted) {
-          router.push('/setup');
-        } else {
-          router.push('/');
-        }
+        const targetUrl = resolvePostAuthRedirect(
+          {
+            userRole: response.user?.role,
+            isSetupCompleted: response.tenant?.isSetupCompleted,
+          },
+          searchParams?.get('next'),
+        );
+        router.push(targetUrl);
       } catch (err: unknown) {
         let msg = 'Identifiants invalides.';
         let offline = false;
@@ -141,7 +148,7 @@ export function useLoginForm(): UseLoginFormReturn {
         setIsLoading(false);
       }
     },
-    [formData, router]
+    [formData, router, searchParams]
   );
 
   return {

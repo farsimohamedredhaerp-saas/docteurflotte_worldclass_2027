@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useDemoMode } from '../../context/DemoModeContext';
+import { AuthClient } from '../../lib/api-auth';
 import { Navbar } from '../../components/navigation/Navbar';
 import { Card } from '../../components/Card';
 import { Badge } from '../../components/Badge';
@@ -31,7 +31,6 @@ import {
 } from '../../components/navigation/TechIcons';
 
 export default function EcoDrivingPage() {
-  const { isDemoMode, session } = useDemoMode();
   const [summary, setSummary] = useState<FleetEcoSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [filterSeverity, setFilterSeverity] = useState<string>('ALL');
@@ -44,14 +43,15 @@ export default function EcoDrivingPage() {
   const loadSummary = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await FleetIntelligenceClient.getEcoDrivingSummary(session.token || undefined, isDemoMode);
+      const token = AuthClient.getToken() || undefined;
+      const data = await FleetIntelligenceClient.getEcoDrivingSummary(token);
       setSummary(data);
     } catch (err) {
       console.error('Erreur chargement éco-conduite:', err);
     } finally {
       setIsLoading(false);
     }
-  }, [session.token, isDemoMode]);
+  }, []);
 
   useEffect(() => {
     loadSummary();
@@ -561,7 +561,9 @@ export default function EcoDrivingPage() {
                 {filteredDrivers.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--df-text-muted)' }}>
-                      Aucun chauffeur correspondant au filtre sélectionné.
+                      {allDrivers.length === 0
+                        ? 'Aucune donnée télémétrique d’éco-conduite enregistrée sur les 30 derniers jours. Dès que vos boîtiers transmettent des trames GPS/CAN, les scores réels apparaîtront ici.'
+                        : 'Aucun actif correspondant au filtre sélectionné.'}
                     </td>
                   </tr>
                 ) : (

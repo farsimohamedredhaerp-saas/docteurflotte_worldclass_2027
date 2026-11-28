@@ -71,7 +71,59 @@ describe('FleetIntelligenceModule Unit & Integration Tests', () => {
         ColdChainService,
         {
           provide: DatabaseService,
-          useValue: { getPool: () => mockPool },
+          useValue: {
+            getPool: () => mockPool,
+            withTenantContext: jest.fn(async (_tenantId: string, cb: any) =>
+              cb({
+                query: jest.fn().mockImplementation(async (sql: string, params: any[] = []) => {
+                  if (sql.includes('FROM dvir_reports')) {
+                    return { rows: [] };
+                  }
+                  if (sql.includes('INSERT INTO dvir_reports')) {
+                    return {
+                      rows: [
+                        {
+                          id: params[0],
+                          tenant_id: params[1],
+                          asset_id: params[2],
+                          asset_code: params[3],
+                          asset_name: params[4],
+                          driver_id: params[5],
+                          driver_name: params[6],
+                          inspection_type: params[7],
+                          is_compliant: params[8],
+                          has_critical_failures: params[9],
+                          odometer_km: params[10],
+                          items: JSON.parse(params[11]),
+                          signature_data_url: params[12],
+                          generated_work_order_id: params[13],
+                          submitted_at: params[14],
+                        },
+                      ],
+                    };
+                  }
+                  return {
+                    rows: [
+                      {
+                        asset_id: 'ast-real-1',
+                        asset_name: 'kangoo util',
+                        asset_code: '06940-312-44',
+                        asset_category: 'ROAD_VEHICLE',
+                        event_count: 42,
+                        distance_km: 1280,
+                        operating_seconds: 90000,
+                        idling_seconds: 7200,
+                        overspeed_seconds: 120,
+                        harsh_accel_count: 1,
+                        harsh_brake_count: 1,
+                        harsh_corner_count: 0,
+                      },
+                    ],
+                  };
+                }),
+              }),
+            ),
+          },
         },
       ],
     }).compile();
@@ -510,52 +562,61 @@ describe('FleetIntelligenceModule Unit & Integration Tests', () => {
       expect(riskyDriver.suggestedBonusDzd).toBe(0);
     });
 
-    it('devrait retourner le récapitulatif de flotte avec pertes financières consolidées et tarif en vigueur (31.00 DA/L)', async () => {
+    it('devrait retourner le récapitulatif réel de flotte sans données démo et valoriser au tarif en vigueur (31.00 DA/L)', async () => {
       const summary = await ecoDriving.getFleetSummary('tenant-test');
-      expect(summary.totalFleetDistanceKm).toBeGreaterThan(0);
-      expect(summary.totalFinancialLossDzd).toBeGreaterThan(0);
-      expect(summary.potentialSavingsDzd).toBeGreaterThan(0);
+      expect(summary.totalFleetDistanceKm).toBe(1280);
+      expect(summary.totalIdlingHours).toBe(2);
+      expect(summary.totalWastedFuelLiters).toBe(2);
+      expect(summary.totalFinancialLossDzd).toBe(62);
+      expect(summary.potentialSavingsDzd).toBe(47);
       expect(summary.activeFuelPriceDzd).toBe(31.00);
-      expect(summary.topDrivers.length).toBeGreaterThanOrEqual(1);
+      expect(summary.topDrivers).toHaveLength(1);
+      expect(summary.topDrivers[0].driverName).toBe('06940-312-44 • kangoo util');
     });
   });
 
   describe('7. DvirService (Contrôle Véhicule & Sécurité DZ)', () => {
-    it('devrait accepter une inspection conforme sans déclencher d’Ordre de Travail', () => {
-      const report = dvir.submitReport({
-        assetId: 'ast-volvo-01',
-        driverId: 'drv-01',
-        driverName: 'Ali Hamidi',
-        inspectionType: DVIRInspectionType.PRE_TRIP,
-        odometerKm: 210000,
-        items: [
-          { code: 'TIRES', category: 'TIRES_BRAKES', label: 'Pneus', status: DVIRItemStatus.PASS },
-          { code: 'BRAKES', category: 'TIRES_BRAKES', label: 'Freins', status: DVIRItemStatus.PASS },
-        ],
-      });
+    it('devrait accepter une inspection conforme sans déclencher d’Ordre de Travail', async () => {
+      const report = await dvir.submitReport(
+        {
+          assetId: 'ast-volvo-01',
+          driverId: 'drv-01',
+          driverName: 'Ali Hamidi',
+          inspectionType: DVIRInspectionType.PRE_TRIP,
+          odometerKm: 210000,
+          items: [
+            { code: 'TIRES', category: 'TIRES_BRAKES', label: 'Pneus', status: DVIRItemStatus.PASS },
+            { code: 'BRAKES', category: 'TIRES_BRAKES', label: 'Freins', status: DVIRItemStatus.PASS },
+          ],
+        },
+        'tenant-test-dvir',
+      );
 
       expect(report.isCompliant).toBe(true);
       expect(report.hasCriticalFailures).toBe(false);
       expect(report.generatedWorkOrderId).toBeUndefined();
     });
 
-    it('devrait interdire le départ et générer automatiquement un Ordre de Travail en cas de défaillance critique', () => {
-      const report = dvir.submitReport({
-        assetId: 'ast-shacman-02',
-        driverId: 'drv-02',
-        driverName: 'Kamel Madani',
-        inspectionType: DVIRInspectionType.PRE_TRIP,
-        odometerKm: 145000,
-        items: [
-          {
-            code: 'BRAKES',
-            category: 'TIRES_BRAKES',
-            label: 'Fuite circuit d air comprimé freins',
-            status: DVIRItemStatus.FAIL_CRITICAL,
-            comment: 'Chute de pression rapide sous 6 bars',
-          },
-        ],
-      });
+    it('devrait interdire le départ et générer automatiquement un Ordre de Travail en cas de défaillance critique', async () => {
+      const report = await dvir.submitReport(
+        {
+          assetId: 'ast-shacman-02',
+          driverId: 'drv-02',
+          driverName: 'Kamel Madani',
+          inspectionType: DVIRInspectionType.PRE_TRIP,
+          odometerKm: 145000,
+          items: [
+            {
+              code: 'BRAKES',
+              category: 'TIRES_BRAKES',
+              label: 'Fuite circuit d air comprimé freins',
+              status: DVIRItemStatus.FAIL_CRITICAL,
+              comment: 'Chute de pression rapide sous 6 bars',
+            },
+          ],
+        },
+        'tenant-test-dvir',
+      );
 
       expect(report.isCompliant).toBe(false);
       expect(report.hasCriticalFailures).toBe(true);

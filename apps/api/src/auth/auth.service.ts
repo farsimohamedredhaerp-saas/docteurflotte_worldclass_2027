@@ -1,12 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  Logger,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
-import { DatabaseService } from '../database/database.service';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { DatabaseService, runInSystemContext } from '../database/database.service';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
 import { RegisterTenantDto } from './dto/register-tenant.dto';
@@ -50,15 +43,7 @@ export class AuthService {
     const countryPack = resolveCountryPack(countryCode, dto.currency);
     const currency = (dto.currency || countryPack.currency).toUpperCase();
 
-    const pool = this.databaseService.getPool();
-    if (!pool) {
-      throw new Error('Base de données PostgreSQL indisponible.');
-    }
-
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    const executeRegistration = async (client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, any>[]; rowCount?: number | null }> }) => {
       // 1. Création du Tenant (initialisé en DEMO avant onboarding Setup, conformément aux tests E2E)
       const tenantRes = await client.query(
         `INSERT INTO tenants (name, slug, activity_pack, country_code, currency, data_origin, status)
@@ -76,7 +61,7 @@ export class AuthService {
       );
       const tenant = tenantRes.rows[0];
 
-      // Configuration RLS locale pour la transaction
+      // Configuration RLS locale pour la transaction (app.system_context déjà actif dans withSystemContext)
       await client.query('SELECT set_config($1, $2, true)', ['app.current_tenant_id', tenant.id]);
 
       const preferredLocale =
@@ -109,7 +94,37 @@ export class AuthService {
         [tenant.id, dto.activityPack, countryPack.measurementSystem, currency, false],
       );
 
-      await client.query('COMMIT');
+      return { tenant, user };
+    };
+
+    let tenant: Record<string, any>;
+    let user: Record<string, any>;
+    try {
+      if (typeof this.databaseService.withSystemContext === 'function') {
+        const res = await this.databaseService.withSystemContext((client) => executeRegistration(client));
+        tenant = res.tenant;
+        user = res.user;
+      } else if (process.env.JEST_WORKER_ID !== undefined) {
+        const pool = this.databaseService.getPool();
+        if (!pool) {
+          throw new Error('Base de données PostgreSQL indisponible.');
+        }
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const res = await executeRegistration(client);
+          tenant = res.tenant;
+          user = res.user;
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK');
+          throw err;
+        } finally {
+          client.release();
+        }
+      } else {
+        throw new Error('withSystemContext est requis pour registerTenant.');
+      }
 
       const authUser: AuthUser = {
         id: user.id,
@@ -144,15 +159,12 @@ export class AuthService {
         },
       };
     } catch (err: unknown) {
-      await client.query('ROLLBACK');
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('uq_tenant_user_email') || msg.includes('duplicate key')) {
         throw new ConflictException('Un compte existe déjà pour cette entreprise ou cet email.');
       }
       this.logger.error(`Erreur lors de l'enregistrement du tenant: ${msg}`);
       throw err;
-    } finally {
-      client.release();
     }
   }
 
@@ -310,9 +322,8 @@ export class AuthService {
   }
 
   private async ensureUniqueSlug(baseSlug: string): Promise<string> {
-    const res = await this.databaseService.query(
-      'SELECT id FROM tenants WHERE slug = $1',
-      [baseSlug],
+    const res = await runInSystemContext(this.databaseService, (client) =>
+      client.query('SELECT id FROM tenants WHERE slug = $1', [baseSlug]),
     );
     if (res.rowCount === 0) {
       return baseSlug;

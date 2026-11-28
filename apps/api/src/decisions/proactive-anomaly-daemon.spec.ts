@@ -1,5 +1,6 @@
 // Fichier : apps/api/src/decisions/proactive-anomaly-daemon.spec.ts
 import { Test, TestingModule } from '@nestjs/testing';
+import type { PoolClient } from 'pg';
 import {
   ProactiveAnomalyDaemonService,
   TelemetryDriftEvent,
@@ -18,6 +19,11 @@ describe('Pilier 7 : Daemon Proactif de 08h00 & Machine à États Anti-Echo Stor
 
     mockDatabaseService = {
       getPool: jest.fn().mockReturnValue(mockPool),
+      // withTenantContext est requis par runInTenantContext en mode Jest
+      withTenantContext: jest.fn(
+        async (_tenantId: string, fn: (client: PoolClient) => Promise<unknown>) =>
+          fn({ query: mockPool.query } as unknown as PoolClient),
+      ) as unknown as DatabaseService['withTenantContext'],
     };
 
     const module: TestingModule = await Test.createTestingModule({

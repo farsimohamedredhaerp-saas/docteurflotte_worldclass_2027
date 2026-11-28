@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { VehicleTelemetryState, CanRawFrame } from './types';
 import { TelemetryGauges } from './TelemetryGauges';
 import { LiveCanConsole } from './LiveCanConsole';
-import { ORGAN_META, buildOrganDetails } from './useTelemetryStream';
+import { ORGAN_META } from './useTelemetryStream';
 import {
   IconTruck,
   IconRadio,
@@ -203,16 +203,18 @@ export function TelemetryCockpit({
               >
                 {vehicle.registrationNumber}
               </span>
-              <span
-                className="text-[10px] font-mono px-1.5 py-0.2 rounded-xs"
-                style={{
-                  backgroundColor: 'var(--df-cockpit-card-hover)',
-                  color: 'var(--df-cockpit-text-muted)',
-                  border: '1px solid var(--df-cockpit-border)',
-                }}
-              >
-                W{vehicle.wilayaCode}
-              </span>
+              {vehicle.wilayaCode && (
+                <span
+                  className="text-[10px] font-mono px-1.5 py-0.2 rounded-xs"
+                  style={{
+                    backgroundColor: 'var(--df-cockpit-card-hover)',
+                    color: 'var(--df-cockpit-text-muted)',
+                    border: '1px solid var(--df-cockpit-border)',
+                  }}
+                >
+                  W{vehicle.wilayaCode}
+                </span>
+              )}
               <span
                 className="text-[10px] font-mono px-1.5 py-0.2 rounded-xs border font-bold"
                 style={healthScoreBadge}
@@ -264,7 +266,8 @@ export function TelemetryCockpit({
               className="text-[11px] font-medium mt-0.5"
               style={{ color: 'var(--df-cockpit-text-body)' }}
             >
-              {vehicle.make} {vehicle.model} •{' '}
+              {vehicle.assetName ? `${vehicle.assetName} • ` : ''}
+              {[vehicle.make, vehicle.model].filter(Boolean).join(' ')} •{' '}
               <span className="font-mono text-[10px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>
                 {vehicle.categoryLabel}
               </span>
@@ -296,18 +299,20 @@ export function TelemetryCockpit({
           </div>
         </div>
 
-        {/* Ligne 2 : VIN & Chauffeur */}
+        {/* Ligne 2 : VIN / Boîtier & Chauffeur */}
         <div
           className="grid grid-cols-2 gap-2 mt-2 pt-2 text-[10px] font-mono"
           style={{ borderTop: '1px solid var(--df-cockpit-border)' }}
         >
           <div>
-            <span style={{ color: 'var(--df-cockpit-text-muted)' }} className="block">VIN CONSTRUCTEUR</span>
+            <span style={{ color: 'var(--df-cockpit-text-muted)' }} className="block">
+              {vehicle.boundDeviceImei ? 'BOÎTIER IMEI / IDENT' : 'VIN CONSTRUCTEUR'}
+            </span>
             <span
               className="font-bold truncate block"
               style={{ color: 'var(--df-cockpit-text-body)' }}
             >
-              {vehicle.vin}
+              {vehicle.boundDeviceImei || vehicle.vin || 'Non renseigné'}
             </span>
           </div>
           <div>
@@ -316,7 +321,7 @@ export function TelemetryCockpit({
               className="font-bold truncate block"
               style={{ color: 'var(--df-cockpit-text-body)' }}
             >
-              {vehicle.driverName} ({vehicle.driverPhone})
+              {vehicle.driverPhone ? `${vehicle.driverName} (${vehicle.driverPhone})` : vehicle.driverName}
             </span>
           </div>
         </div>
@@ -333,9 +338,16 @@ export function TelemetryCockpit({
           <div className="flex flex-col">
             <span style={{ color: 'var(--df-cockpit-text-muted)' }} className="text-[8px]">SIGNAL GSM</span>
             <span className="font-bold" style={{ color: 'var(--df-cockpit-text-title)' }}>
-              {vehicle.hardware.rssiGsmDbm} <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>dBm</span>
+              {vehicle.hardware.rssiGsmDbm !== 0 ? (
+                <>
+                  {vehicle.hardware.rssiGsmDbm}{' '}
+                  <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>dBm</span>
+                </>
+              ) : (
+                '—'
+              )}
             </span>
-            <span className="text-[8px] text-emerald-500 font-semibold">
+            <span className="text-[8px] text-emerald-500 font-semibold truncate">
               {vehicle.hardware.cellularOperator}
             </span>
           </div>
@@ -344,10 +356,17 @@ export function TelemetryCockpit({
           <div className="flex flex-col">
             <span style={{ color: 'var(--df-cockpit-text-muted)' }} className="text-[8px]">GNSS / SATS</span>
             <span className="font-bold" style={{ color: 'var(--df-cockpit-text-title)' }}>
-              {vehicle.hardware.satellitesCount} <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>sats</span>
+              {vehicle.hardware.satellitesCount > 0 ? (
+                <>
+                  {vehicle.hardware.satellitesCount}{' '}
+                  <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>sats</span>
+                </>
+              ) : (
+                '—'
+              )}
             </span>
             <span className="text-[8px] text-blue-500 font-semibold">
-              HDOP {vehicle.hardware.hdop.toFixed(1)}
+              {vehicle.hardware.hdop > 0 ? `HDOP ${vehicle.hardware.hdop.toFixed(1)}` : (vehicle.hasGpsFix ? 'Fix GPS OK' : 'En attente')}
             </span>
           </div>
 
@@ -355,19 +374,33 @@ export function TelemetryCockpit({
           <div className="flex flex-col">
             <span style={{ color: 'var(--df-cockpit-text-muted)' }} className="text-[8px]">BATTERIE</span>
             <span className="font-bold" style={{ color: 'var(--df-cockpit-text-title)' }}>
-              {vehicle.hardware.batteryVoltageV.toFixed(1)}{' '}
-              <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>V</span>
+              {vehicle.hardware.batteryVoltageV > 0 ? (
+                <>
+                  {vehicle.hardware.batteryVoltageV.toFixed(1)}{' '}
+                  <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>V</span>
+                </>
+              ) : (
+                '—'
+              )}
             </span>
-            <span className="text-[8px] text-emerald-500 font-semibold">Nominale OK</span>
+            <span className="text-[8px] text-emerald-500 font-semibold">
+              {vehicle.hardware.batteryVoltageV > 0 ? 'Mesurée' : 'Non mesurée'}
+            </span>
           </div>
 
           {/* Horodatage Ping */}
           <div className="flex flex-col">
             <span style={{ color: 'var(--df-cockpit-text-muted)' }} className="text-[8px]">DERNIÈRE TRAME</span>
-            <span className="text-emerald-500 font-bold">
-              {vehicle.hardware.lastPingSecondsAgo.toFixed(1)}s
+            <span className={vehicle.hardware.lastPingSecondsAgo >= 0 && vehicle.hardware.lastPingSecondsAgo < 99999 ? 'text-emerald-500 font-bold' : 'font-bold'} style={vehicle.hardware.lastPingSecondsAgo < 0 || vehicle.hardware.lastPingSecondsAgo >= 99999 ? { color: 'var(--df-cockpit-text-muted)' } : undefined}>
+              {vehicle.hardware.lastPingSecondsAgo >= 0 && vehicle.hardware.lastPingSecondsAgo < 99999
+                ? vehicle.hardware.lastPingSecondsAgo < 120
+                  ? `${vehicle.hardware.lastPingSecondsAgo.toFixed(1)}s`
+                  : `${Math.round(vehicle.hardware.lastPingSecondsAgo / 60)} min`
+                : 'Aucune'}
             </span>
-            <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>Temps Réel</span>
+            <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>
+              {vehicle.hardware.lastPingSecondsAgo >= 0 && vehicle.hardware.lastPingSecondsAgo < 120 ? 'Temps Réel' : 'Passerelle'}
+            </span>
           </div>
         </div>
       </div>
@@ -820,7 +853,9 @@ export function TelemetryCockpit({
                   <span
                     className="font-bold text-xs tabular-nums mt-0.5 text-blue-500"
                   >
-                    {(vehicle.preventiveCostDzd ?? 18500).toLocaleString('fr-DZ')} DZD
+                    {vehicle.preventiveCostDzd != null
+                      ? `${vehicle.preventiveCostDzd.toLocaleString('fr-DZ')} DZD`
+                      : '—'}
                   </span>
                   <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>
                     Intervention atelier
@@ -840,7 +875,9 @@ export function TelemetryCockpit({
                   <span
                     className="font-bold text-xs tabular-nums mt-0.5 text-rose-500"
                   >
-                    {(vehicle.financialRiskDzd ?? 420000).toLocaleString('fr-DZ')} DZD
+                    {vehicle.financialRiskDzd != null
+                      ? `${vehicle.financialRiskDzd.toLocaleString('fr-DZ')} DZD`
+                      : '—'}
                   </span>
                   <span className="text-[8px]" style={{ color: 'var(--df-cockpit-text-muted)' }}>
                     Casse + Remorquage + Arrêt
@@ -860,11 +897,15 @@ export function TelemetryCockpit({
                 <span>
                   Économie Nette Attendue :{' '}
                   <strong className="tabular-nums">
-                    +{((vehicle.financialRiskDzd ?? 420000) - (vehicle.preventiveCostDzd ?? 18500)).toLocaleString('fr-DZ')} DZD
+                    {vehicle.financialRiskDzd != null && vehicle.preventiveCostDzd != null
+                      ? `+${(vehicle.financialRiskDzd - vehicle.preventiveCostDzd).toLocaleString('fr-DZ')} DZD`
+                      : 'Calcul SAD en attente'}
                   </strong>
                 </span>
                 <span className="text-[9px] font-bold">
-                  RUL : {(vehicle.rulKilometersRemaining ?? 420).toLocaleString('fr-DZ')} km
+                  {vehicle.rulKilometersRemaining != null
+                    ? `RUL : ${vehicle.rulKilometersRemaining.toLocaleString('fr-DZ')} km`
+                    : 'RUL : —'}
                 </span>
               </div>
 
@@ -1087,8 +1128,20 @@ export function TelemetryCockpit({
               </div>
 
               <div className="flex flex-col gap-2 pt-1">
-                {Object.keys(vehicle.organDetails || buildOrganDetails(vehicle.vhiHealthScore, vehicle.bottleneckComponent || 'cylinderHead', vehicle.hardVetoTriggered || false)).map((key) => {
-                  const organ = (vehicle.organDetails || buildOrganDetails(vehicle.vhiHealthScore, vehicle.bottleneckComponent || 'cylinderHead', vehicle.hardVetoTriggered || false))[key];
+                {!vehicle.organDetails ? (
+                  <div
+                    className="p-3 rounded-xs text-[10px] font-mono text-center"
+                    style={{
+                      backgroundColor: 'var(--df-cockpit-sidebar-bg)',
+                      border: '1px solid var(--df-cockpit-border)',
+                      color: 'var(--df-cockpit-text-muted)',
+                    }}
+                  >
+                    Aucun profil d&apos;usure physique calculé pour le moment. Les 12 organes s&apos;alimenteront dès l&apos;arrivée de trames CAN/OBD ou d&apos;inspections réelles.
+                  </div>
+                ) : (
+                  Object.keys(vehicle.organDetails).map((key) => {
+                  const organ = vehicle.organDetails![key];
                   const meta = ORGAN_META[key] || {
                     fr: organ?.nameFr || key,
                     ar: organ?.nameAr || key,
@@ -1200,7 +1253,8 @@ export function TelemetryCockpit({
                       </div>
                     </div>
                   );
-                })}
+                })
+                )}
               </div>
             </div>
           </div>

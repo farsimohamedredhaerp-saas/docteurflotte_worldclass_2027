@@ -1,4 +1,5 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { TelemetryIngestionController } from './telemetry-ingestion.controller';
 
 describe('TelemetryIngestionController — authentification des webhooks', () => {
@@ -7,8 +8,24 @@ describe('TelemetryIngestionController — authentification des webhooks', () =>
   const storage = {
     resolveImeiToVehicle: jest.fn(),
     persistCanonicalEvent: jest.fn(),
+    persistCanonicalEventBatch: jest.fn(),
+    claimIngestionIdempotency: jest.fn().mockResolvedValue(true),
+    getGatewayRuntimeConfig: jest.fn(),
   };
-  const normalizer = { fromTraccarWebhook: jest.fn() };
+  const normalizer = {
+    fromTraccarWebhook: jest.fn(),
+    fromMode0VirtualEvent: jest.fn(),
+    fromFlespiMessage: jest.fn(),
+    stripCanFieldsForGpsOnly: jest.fn((evt: any) => ({
+      ...evt,
+      engineRpm: null,
+      coolantTempC: null,
+      fuelLevelPct: null,
+      extraIotSensors: {},
+    })),
+    extractFlespiImei: jest.fn((msg: any) => String(msg.ident ?? msg['device.ident'] ?? '').trim()),
+    validateFlespiMessage: jest.fn(() => ({ valid: true })),
+  };
 
   const traccarPayload = { device: { uniqueId: '123456789012345' } } as any;
 
@@ -18,6 +35,14 @@ describe('TelemetryIngestionController — authentification des webhooks', () =>
     jest.clearAllMocks();
     process.env = { ...originalEnv };
     delete process.env.TRACCAR_WEBHOOK_SECRET;
+    delete process.env.FLESPI_WEBHOOK_TOKEN;
+    storage.getGatewayRuntimeConfig.mockResolvedValue({
+      providerType: 'FLESPI_FAILOVER',
+      ingestionEnabled: true,
+      canDecodingEnabled: true,
+      ingestionMode: 'GPS_AND_CAN',
+      webhookTokenHash: null,
+    });
     controller = new TelemetryIngestionController(normalizer as any, storage as any);
   });
 
@@ -68,5 +93,223 @@ describe('TelemetryIngestionController — authentification des webhooks', () =>
     await expect(
       controller.ingestTraccarWebhook(traccarPayload, undefined),
     ).resolves.toEqual({ id: 'evt-2' });
+  });
+
+  it('protège mode0-virtual par JWT/RolesGuard et force req.tenantId au lieu du body', async () => {
+    const guards = Reflect.getMetadata(
+      '__guards__',
+      TelemetryIngestionController.prototype.ingestMode0VirtualEvent,
+    );
+    expect(Array.isArray(guards)).toBe(true);
+    expect(guards.length).toBeGreaterThanOrEqual(1);
+
+    normalizer.fromMode0VirtualEvent.mockReturnValue({
+      tenantId: 'tenant-jwt-real',
+      vehicleId: 'v-1',
+    });
+
+    const result = await controller.ingestMode0VirtualEvent(
+      { tenantId: 'tenant-jwt-real' } as any,
+      { tenantId: 'tenant-spoofed', vehicleId: 'v-1' } as any,
+    );
+
+    expect(normalizer.fromMode0VirtualEvent).toHaveBeenCalledWith(
+      { tenantId: 'tenant-spoofed', vehicleId: 'v-1' },
+      'tenant-jwt-real',
+    );
+    expect(storage.persistCanonicalEvent).toHaveBeenCalledTimes(1);
+    expect(result.tenantId).toBe('tenant-jwt-real');
+  });
+
+  it('rejette mode0-virtual si req.tenantId est absent', async () => {
+    await expect(
+      controller.ingestMode0VirtualEvent({} as any, { vehicleId: 'v-1' } as any),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('ignore la persistance d’un webhook Traccar rejoué (idempotence)', async () => {
+    process.env.NODE_ENV = 'development';
+    storage.resolveImeiToVehicle.mockResolvedValue({ tenantId: 't-1', vehicleId: 'v-1' });
+    normalizer.fromTraccarWebhook.mockReturnValue({ time: '2026-11-26T08:00:00Z' });
+    storage.claimIngestionIdempotency.mockResolvedValueOnce(false);
+
+    await controller.ingestTraccarWebhook(
+      { device: { uniqueId: '123456789012345' }, position: { id: 99, fixTime: '2026-11-26T08:00:00Z' } } as any,
+      undefined,
+    );
+
+    expect(storage.persistCanonicalEvent).not.toHaveBeenCalled();
+  });
+
+  it('refuse le webhook Flespi en production quand FLESPI_WEBHOOK_TOKEN est absent', async () => {
+    process.env.NODE_ENV = 'production';
+
+    await expect(
+      controller.ingestFlespiFailoverStream([{ ident: '864200051234567' }], undefined, undefined),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('accepte le format natif tableau JSON Flespi avec Authorization: FlespiToken', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.FLESPI_WEBHOOK_TOKEN = 'flespi_secret_token_2027';
+    storage.resolveImeiToVehicle.mockResolvedValue({ tenantId: 't-1', vehicleId: 'asset-1' });
+    normalizer.fromFlespiMessage.mockReturnValue({
+      time: '2026-11-27T12:00:00.000Z',
+      tenantId: 't-1',
+      vehicleId: 'asset-1',
+      deviceImei: '864200051234567',
+    });
+
+    const result = await controller.ingestFlespiFailoverStream(
+      [
+        {
+          ident: '864200051234567',
+          timestamp: 1795780800,
+          'position.latitude': 36.7538,
+          'position.longitude': 3.0588,
+          'position.speed': 64,
+        },
+      ],
+      undefined,
+      'FlespiToken flespi_secret_token_2027',
+    );
+
+    expect(result).toHaveLength(1);
+    expect(storage.resolveImeiToVehicle).toHaveBeenCalledWith('864200051234567');
+    expect(storage.persistCanonicalEventBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepte aussi le format encapsulé { messages: [...] } avec x-flespi-token', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.FLESPI_WEBHOOK_TOKEN = 'flespi_secret_token_2027';
+    storage.resolveImeiToVehicle.mockResolvedValue({ tenantId: 't-2', vehicleId: 'asset-2' });
+    normalizer.fromFlespiMessage.mockReturnValue({
+      time: '2026-11-27T12:05:00.000Z',
+      tenantId: 't-2',
+      vehicleId: 'asset-2',
+      deviceImei: '864200059999999',
+    });
+
+    const result = await controller.ingestFlespiFailoverStream(
+      {
+        messages: [
+          {
+            ident: '864200059999999',
+            timestamp: 1795781100,
+            'position.latitude': 35.697,
+            'position.longitude': -0.6308,
+          },
+        ],
+      },
+      'flespi_secret_token_2027',
+      undefined,
+    );
+
+    expect(result).toHaveLength(1);
+    expect(storage.persistCanonicalEventBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejette un payload Flespi structurellement invalide (400 Bad Request)', async () => {
+    process.env.NODE_ENV = 'development';
+
+    await expect(
+      controller.ingestFlespiFailoverStream({ foo: 'bar' }, undefined, undefined),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('ignore un boîtier Flespi inconnu ou non appairé sans créer de device implicite', async () => {
+    process.env.NODE_ENV = 'development';
+    storage.resolveImeiToVehicle.mockResolvedValue(null);
+
+    const result = await controller.ingestFlespiFailoverStream(
+      [
+        {
+          ident: '860000000000001',
+          timestamp: 1795781100,
+          'position.latitude': 36.75,
+          'position.longitude': 3.05,
+        },
+      ],
+      undefined,
+      undefined,
+    );
+
+    expect(result).toEqual([]);
+    expect(storage.persistCanonicalEventBatch).not.toHaveBeenCalled();
+  });
+
+  it('valide le token Flespi configuré via Admin DB (hash SHA-256) même sans variable .env', async () => {
+    process.env.NODE_ENV = 'production';
+    const dbToken = 'df_admin_configured_secret_token_2027';
+    const dbHash = crypto.createHash('sha256').update(dbToken).digest('hex');
+
+    storage.getGatewayRuntimeConfig.mockResolvedValueOnce({
+      providerType: 'FLESPI_FAILOVER',
+      ingestionEnabled: true,
+      canDecodingEnabled: true,
+      ingestionMode: 'GPS_AND_CAN',
+      webhookTokenHash: dbHash,
+    });
+    storage.resolveImeiToVehicle.mockResolvedValue({ tenantId: 't-db', vehicleId: 'a-db' });
+    normalizer.fromFlespiMessage.mockReturnValue({
+      time: '2026-11-27T12:10:00.000Z',
+      tenantId: 't-db',
+      vehicleId: 'a-db',
+      deviceImei: '864200051234567',
+    });
+
+    const result = await controller.ingestFlespiFailoverStream(
+      [{ ident: '864200051234567', timestamp: 1795781400, 'position.latitude': 36.75, 'position.longitude': 3.05 }],
+      dbToken,
+      undefined,
+    );
+
+    expect(result).toHaveLength(1);
+    expect(storage.persistCanonicalEventBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuse une passerelle désactivée dans les paramètres Admin (503 ServiceUnavailable)', async () => {
+    storage.getGatewayRuntimeConfig.mockResolvedValueOnce({
+      providerType: 'FLESPI_FAILOVER',
+      ingestionEnabled: false,
+      canDecodingEnabled: true,
+      ingestionMode: 'GPS_AND_CAN',
+      webhookTokenHash: null,
+    });
+
+    await expect(
+      controller.ingestFlespiFailoverStream([{ ident: '864200051234567' }], undefined, undefined),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('supprime les métriques CAN lorsque le mode Admin est configuré en GPS_ONLY', async () => {
+    storage.getGatewayRuntimeConfig.mockResolvedValueOnce({
+      providerType: 'FLESPI_FAILOVER',
+      ingestionEnabled: true,
+      canDecodingEnabled: false,
+      ingestionMode: 'GPS_ONLY',
+      webhookTokenHash: null,
+    });
+    storage.resolveImeiToVehicle.mockResolvedValue({ tenantId: 't-1', vehicleId: 'a-1' });
+    normalizer.fromFlespiMessage.mockReturnValue({
+      time: '2026-11-27T12:10:00.000Z',
+      tenantId: 't-1',
+      vehicleId: 'a-1',
+      deviceImei: '864200051234567',
+      engineRpm: 1650,
+      coolantTempC: 92,
+      fuelLevelPct: 70,
+      extraIotSensors: { dpfSootLoadPct: 40 },
+    });
+
+    const result = await controller.ingestFlespiFailoverStream(
+      [{ ident: '864200051234567', timestamp: 1795781400, 'position.latitude': 36.75, 'position.longitude': 3.05 }],
+      undefined,
+      undefined,
+    );
+
+    expect(normalizer.stripCanFieldsForGpsOnly).toHaveBeenCalledTimes(1);
+    expect(result[0].engineRpm).toBeNull();
+    expect(result[0].coolantTempC).toBeNull();
   });
 });

@@ -156,6 +156,7 @@ export class WorkOrdersService {
     tenantId: string,
     id: string,
     dto: CompleteWorkOrderDto,
+    executor?: { userId?: string; email?: string },
   ): Promise<WorkOrder> {
     return this.databaseService.withTenantContext(tenantId, async (client) => {
       const woRes = await client.query(
@@ -254,20 +255,36 @@ export class WorkOrdersService {
       }
 
       try {
-        await client.query(
-          `UPDATE decision_recommendations
-           SET status = 'EXECUTED', updated_at = NOW()
-           WHERE tenant_id = $1 AND asset_id = $2 AND status != 'EXECUTED'`,
-          [tenantId, wo.asset_id],
-        );
+        await client.query('SAVEPOINT sp_decision_exec');
+        if (executor && (executor.userId || executor.email)) {
+          await client.query(
+            `UPDATE decision_recommendations
+             SET status = 'EXECUTED',
+                 executed_by_user_id = $1,
+                 executed_by_email = $2,
+                 executed_at = NOW(),
+                 updated_at = NOW()
+             WHERE tenant_id = $3 AND (resolved_work_order_id = $4 OR asset_id = $5) AND status = 'APPROVED'`,
+            [executor.userId || null, executor.email || null, tenantId, id, wo.asset_id],
+          );
+        } else {
+          await client.query(
+            `UPDATE decision_recommendations
+             SET status = 'EXECUTED', updated_at = NOW()
+             WHERE tenant_id = $1 AND asset_id = $2 AND status != 'EXECUTED'`,
+            [tenantId, wo.asset_id],
+          );
+        }
+        await client.query('RELEASE SAVEPOINT sp_decision_exec');
       } catch {
+        await client.query('ROLLBACK TO SAVEPOINT sp_decision_exec').catch(() => null);
         // Table optionnelle selon contexte tenant
       }
 
       // Réconciliation automatique avec les blocages de sécurité DVIR
       if (this.dvirService) {
         try {
-          const res = this.dvirService.resolveDvirBlock(
+          const res = await this.dvirService.resolveDvirBlock(
             wo.asset_id,
             id,
             tenantId,

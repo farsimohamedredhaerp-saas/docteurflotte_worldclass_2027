@@ -4,10 +4,13 @@ import {
   Post,
   Body,
   Query,
-  Headers,
+  Req,
   UseGuards,
   UnauthorizedException,
 } from '@nestjs/common';
+import { AuthenticatedRequest, JwtAuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { MiningSitesService } from './services/mining-sites.service';
 import { OtrTiresService } from './services/otr-tires.service';
 import { DumperHaulingService } from './services/dumper-hauling.service';
@@ -17,9 +20,11 @@ import {
   UpdateOtrTireTelemetryDto,
   RecordHaulingCycleDto,
   OtrTireStatus,
+  UserRole,
 } from '@docteurflotte/contracts';
 
 @Controller('api/v1/mining')
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class MiningQuarriesController {
   constructor(
     private readonly sitesService: MiningSitesService,
@@ -27,75 +32,66 @@ export class MiningQuarriesController {
     private readonly haulingService: DumperHaulingService,
   ) {}
 
-  private extractTenantId(authHeader?: string, tenantHeader?: string): string {
-    if (tenantHeader) return tenantHeader;
-    // Fallback tenant id pour tests et démonstration
-    return 'demo-tenant-dz';
+  private extractTenantId(req: AuthenticatedRequest): string {
+    const tenantId = req?.tenantId || req?.user?.tenantId;
+    if (!tenantId) {
+      throw new UnauthorizedException('Contexte tenant authentifié requis.');
+    }
+    return tenantId;
   }
 
   // --- SITES MINIERS & CARRIÈRES ---
   @Get('sites')
-  async listSites(
-    @Headers('authorization') auth?: string,
-    @Headers('x-tenant-id') tenant?: string,
-  ) {
-    const tenantId = this.extractTenantId(auth, tenant);
-    return this.sitesService.listSites(tenantId);
+  async listSites(@Req() req: AuthenticatedRequest) {
+    return this.sitesService.listSites(this.extractTenantId(req));
   }
 
   @Post('sites')
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER)
   async createSite(
     @Body() dto: CreateMiningSiteDto,
-    @Headers('authorization') auth?: string,
-    @Headers('x-tenant-id') tenant?: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const tenantId = this.extractTenantId(auth, tenant);
-    return this.sitesService.createSite(tenantId, dto);
+    return this.sitesService.createSite(this.extractTenantId(req), dto);
   }
 
   // --- PNEUMATIQUES HORS-ROUTE (OTR) ---
   @Get('tires')
   async listTires(
-    @Query('assetId') assetId?: string,
-    @Query('status') status?: OtrTireStatus,
-    @Headers('authorization') auth?: string,
-    @Headers('x-tenant-id') tenant?: string,
+    @Query('assetId') assetId: string | undefined,
+    @Query('status') status: OtrTireStatus | undefined,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const tenantId = this.extractTenantId(auth, tenant);
-    return this.tiresService.listTires(tenantId, { assetId, status });
+    return this.tiresService.listTires(this.extractTenantId(req), { assetId, status });
   }
 
   @Post('tires')
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR)
   async createTire(
     @Body() dto: CreateOtrTireDto,
-    @Headers('authorization') auth?: string,
-    @Headers('x-tenant-id') tenant?: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const tenantId = this.extractTenantId(auth, tenant);
-    return this.tiresService.createTire(tenantId, dto);
+    return this.tiresService.createTire(this.extractTenantId(req), dto);
   }
 
   @Post('tires/telemetry')
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR, UserRole.TECHNICIAN, UserRole.OPERATOR)
   async updateTireTelemetry(
     @Body() dto: UpdateOtrTireTelemetryDto,
-    @Headers('authorization') auth?: string,
-    @Headers('x-tenant-id') tenant?: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const tenantId = this.extractTenantId(auth, tenant);
-    return this.tiresService.updateTireTelemetry(tenantId, dto);
+    return this.tiresService.updateTireTelemetry(this.extractTenantId(req), dto);
   }
 
   // --- CYCLES DE ROULAGE & DÉTERMINISME TKPH ---
   @Get('cycles')
   async listCycles(
-    @Query('siteId') siteId?: string,
-    @Query('assetId') assetId?: string,
-    @Query('limit') limit?: string,
-    @Headers('authorization') auth?: string,
-    @Headers('x-tenant-id') tenant?: string,
+    @Query('siteId') siteId: string | undefined,
+    @Query('assetId') assetId: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const tenantId = this.extractTenantId(auth, tenant);
-    return this.haulingService.listCycles(tenantId, {
+    return this.haulingService.listCycles(this.extractTenantId(req), {
       siteId,
       assetId,
       limit: limit ? parseInt(limit, 10) : 50,
@@ -103,13 +99,12 @@ export class MiningQuarriesController {
   }
 
   @Post('cycles')
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.OPERATOR)
   async recordCycle(
     @Body() dto: RecordHaulingCycleDto,
-    @Headers('authorization') auth?: string,
-    @Headers('x-tenant-id') tenant?: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const tenantId = this.extractTenantId(auth, tenant);
-    return this.haulingService.recordCycle(tenantId, dto);
+    return this.haulingService.recordCycle(this.extractTenantId(req), dto);
   }
 }
 

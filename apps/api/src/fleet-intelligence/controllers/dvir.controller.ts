@@ -1,6 +1,8 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { DvirService } from '../services/dvir.service';
-import { AuthenticatedRequest } from '../../auth/auth.guard';
+import { AuthenticatedRequest, JwtAuthGuard } from '../../auth/auth.guard';
+import { Roles } from '../../auth/roles.decorator';
+import { RolesGuard } from '../../auth/roles.guard';
 import {
   DVIRInspectionReport,
   DVIRResolveBlockDto,
@@ -8,45 +10,68 @@ import {
   DVIRSubmissionDto,
   DVIRSyncBatchDto,
   DVIRSyncBatchResult,
+  UserRole,
 } from '@docteurflotte/contracts';
 
 @Controller('api/v1/dvir')
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class DvirController {
   constructor(private readonly dvirService: DvirService) {}
 
-  private extractTenantId(req?: AuthenticatedRequest, fallback?: string): string {
-    return (
-      req?.tenantId ||
-      req?.user?.tenantId ||
-      (req?.headers ? (req.headers['x-tenant-id'] as string) : undefined) ||
-      fallback ||
-      'tenant-demo'
-    );
+  private extractTenantId(req?: AuthenticatedRequest): string {
+    const tenantId = req?.tenantId || req?.user?.tenantId;
+    if (!tenantId) {
+      throw new UnauthorizedException('Contexte tenant authentifié obligatoire.');
+    }
+    return tenantId;
   }
 
   @Post('submit')
-  submitReport(
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+    UserRole.TECHNICIAN,
+    UserRole.OPERATOR,
+  )
+  async submitReport(
     @Body() dto: DVIRSubmissionDto,
     @Req() req?: AuthenticatedRequest,
-  ): DVIRInspectionReport {
+  ): Promise<DVIRInspectionReport> {
     const resolvedTenantId = this.extractTenantId(req);
     return this.dvirService.submitReport(dto, resolvedTenantId);
   }
 
   @Post('sync-batch')
-  syncOfflineBatch(
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+    UserRole.TECHNICIAN,
+    UserRole.OPERATOR,
+  )
+  async syncOfflineBatch(
     @Body() dto: DVIRSyncBatchDto,
     @Req() req?: AuthenticatedRequest,
-  ): DVIRSyncBatchResult {
+  ): Promise<DVIRSyncBatchResult> {
     const resolvedTenantId = this.extractTenantId(req);
     return this.dvirService.syncOfflineReports(dto, resolvedTenantId);
   }
 
   @Post('resolve-block')
-  resolveBlock(
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+    UserRole.TECHNICIAN,
+  )
+  async resolveBlock(
     @Body() dto: DVIRResolveBlockDto,
     @Req() req?: AuthenticatedRequest,
-  ): DVIRResolveBlockResult {
+  ): Promise<DVIRResolveBlockResult> {
     const resolvedTenantId = this.extractTenantId(req);
     return this.dvirService.resolveDvirBlock(
       dto.assetId,
@@ -57,16 +82,16 @@ export class DvirController {
   }
 
   @Get('status/:assetId')
-  getAssetDvirStatus(
+  async getAssetDvirStatus(
     @Param('assetId') assetId: string,
     @Req() req?: AuthenticatedRequest,
-  ): {
+  ): Promise<{
     assetId: string;
     isBlockedByDvir: boolean;
     latestReport?: DVIRInspectionReport;
-  } {
+  }> {
     const resolvedTenantId = this.extractTenantId(req);
-    const reports = this.dvirService.getReportsByAsset(assetId, resolvedTenantId);
+    const reports = await this.dvirService.getReportsByAsset(assetId, resolvedTenantId);
     const latest = reports.length > 0 ? reports[0] : undefined;
     return {
       assetId,
@@ -76,11 +101,11 @@ export class DvirController {
   }
 
   @Get('reports')
-  getReports(
-    @Query('tenantId') tenantId?: string,
+  async getReports(
+    @Query('tenantId') _ignoredTenantId?: string,
     @Req() req?: AuthenticatedRequest,
-  ): DVIRInspectionReport[] {
-    const resolvedTenantId = this.extractTenantId(req, tenantId);
+  ): Promise<DVIRInspectionReport[]> {
+    const resolvedTenantId = this.extractTenantId(req);
     return this.dvirService.getRecentReports(resolvedTenantId);
   }
 }

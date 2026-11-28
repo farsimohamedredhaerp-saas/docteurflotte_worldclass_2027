@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: timescale/timescaledb:latest-pg16
     container_name: docteurflotte_postgres_prod
     restart: unless-stopped
     environment:
@@ -33,11 +33,15 @@ services:
       - ../database/migrations/20_fiscal_rules_control_5_8.sql:/docker-entrypoint-initdb.d/022-20_fiscal_rules_control_5_8.sql:ro
       - ../database/migrations/21_scf_general_ledger_schema.sql:/docker-entrypoint-initdb.d/023-21_scf_general_ledger_schema.sql:ro
       - ../database/migrations/22_engine_rules_config_schema.sql:/docker-entrypoint-initdb.d/024-22_engine_rules_config_schema.sql:ro
+      - ../database/migrations/22b_engine_rules_config_hardening.sql:/docker-entrypoint-initdb.d/024b-22b_engine_rules_config_hardening.sql:ro
       - ../database/migrations/23_multi_consumables_and_work_situations.sql:/docker-entrypoint-initdb.d/025-23_multi_consumables_and_work_situations.sql:ro
       - ../database/migrations/24_cold_chain_reefer_schema.sql:/docker-entrypoint-initdb.d/026-24_cold_chain_reefer_schema.sql:ro
       - ../database/migrations/25_saharan_agriculture_pivots_schema.sql:/docker-entrypoint-initdb.d/027-25_saharan_agriculture_pivots_schema.sql:ro
       - ../database/migrations/26_mining_quarries_otr_tires_schema.sql:/docker-entrypoint-initdb.d/028-26_mining_quarries_otr_tires_schema.sql:ro
       - ../database/migrations/27_tmd_adr_fuel_tankers_schema.sql:/docker-entrypoint-initdb.d/029-27_tmd_adr_fuel_tankers_schema.sql:ro
+      - ../database/migrations/28_auth_sessions_and_user_management.sql:/docker-entrypoint-initdb.d/030-28_auth_sessions_and_user_management.sql:ro
+      - ../database/migrations/29_storage_notifications_idempotency.sql:/docker-entrypoint-initdb.d/031-29_storage_notifications_idempotency.sql:ro
+      - ../database/migrations/30_rls_engine_rules_audit_ledger_fix.sql:/docker-entrypoint-initdb.d/032-30_rls_engine_rules_audit_ledger_fix.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-docteurflotte_app} -d ${POSTGRES_DB:-docteurflotte_prod}"]
       interval: 10s

@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import {
   ConsumableType,
   SiteConsumableTank,
@@ -61,40 +61,42 @@ export class SiteConsumablesService {
       throw new BadRequestException('Paramètres obligatoires manquants pour la création de cuve.');
     }
 
-    // Vérifier l'existence du chantier
-    const siteRes = await this.db.query(
-      `SELECT id FROM site_workspaces WHERE id = $1 AND tenant_id = $2`,
-      [dto.siteId, tenantId],
-    );
-    if (siteRes.rows.length === 0) {
-      throw new NotFoundException(`Chantier introuvable: ${dto.siteId}`);
-    }
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      // Vérifier l'existence du chantier
+      const siteRes = await client.query(
+        `SELECT id FROM site_workspaces WHERE id = $1 AND tenant_id = $2`,
+        [dto.siteId, tenantId],
+      );
+      if (siteRes.rows.length === 0) {
+        throw new NotFoundException(`Chantier introuvable: ${dto.siteId}`);
+      }
 
-    const currentLevel = dto.currentLevelLiters ?? 0;
-    const alertPct = dto.alertLowLevelPct ?? 15.0;
-    const unitCost = dto.unitCostRefDzd ?? (dto.consumableType === ConsumableType.GASOIL ? 29.01 : 350.0);
+      const currentLevel = dto.currentLevelLiters ?? 0;
+      const alertPct = dto.alertLowLevelPct ?? 15.0;
+      const unitCost = dto.unitCostRefDzd ?? (dto.consumableType === ConsumableType.GASOIL ? 29.01 : 350.0);
 
-    const insertSql = `
-      INSERT INTO site_consumable_tanks (
-        tenant_id, site_id, tank_code, name, consumable_type,
-        capacity_liters, current_level_liters, alert_low_level_pct, unit_cost_ref_dzd
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      RETURNING *
-    `;
+      const insertSql = `
+        INSERT INTO site_consumable_tanks (
+          tenant_id, site_id, tank_code, name, consumable_type,
+          capacity_liters, current_level_liters, alert_low_level_pct, unit_cost_ref_dzd
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        RETURNING *
+      `;
 
-    const res = await this.db.query<TankRow>(insertSql, [
-      tenantId,
-      dto.siteId,
-      dto.tankCode.trim().toUpperCase(),
-      dto.name.trim(),
-      dto.consumableType,
-      dto.capacityLiters,
-      currentLevel,
-      alertPct,
-      unitCost,
-    ]);
+      const res = await client.query<TankRow>(insertSql, [
+        tenantId,
+        dto.siteId,
+        dto.tankCode.trim().toUpperCase(),
+        dto.name.trim(),
+        dto.consumableType,
+        dto.capacityLiters,
+        currentLevel,
+        alertPct,
+        unitCost,
+      ]);
 
-    return this.mapTankRow(res.rows[0]);
+      return this.mapTankRow(res.rows[0]);
+    });
   }
 
   /**
@@ -110,7 +112,9 @@ export class SiteConsumablesService {
     }
     sql += ` ORDER BY tank_code ASC`;
 
-    const res = await this.db.query<TankRow>(sql, params);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<TankRow>(sql, params),
+    );
     return res.rows.map((r) => this.mapTankRow(r));
   }
 
@@ -135,48 +139,50 @@ export class SiteConsumablesService {
     const payload = `${tenantId}:${dto.siteId}:${dto.deliveryNoteRef}:${dto.consumableType}:${dto.volumeLiters}:${totalTtc}`;
     const sha256Proof = crypto.createHash('sha256').update(payload).digest('hex');
 
-    const insertSql = `
-      INSERT INTO site_consumable_deliveries (
-        tenant_id, site_id, tank_id, delivery_note_ref, delivery_date,
-        supplier_name, supplier_nif, consumable_type, volume_liters, density,
-        unit_price_ht_dzd, total_ht_dzd, vat_rate_pct, vat_amount_dzd, total_ttc_dzd, sha256_proof
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-      RETURNING *
-    `;
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      const insertSql = `
+        INSERT INTO site_consumable_deliveries (
+          tenant_id, site_id, tank_id, delivery_note_ref, delivery_date,
+          supplier_name, supplier_nif, consumable_type, volume_liters, density,
+          unit_price_ht_dzd, total_ht_dzd, vat_rate_pct, vat_amount_dzd, total_ttc_dzd, sha256_proof
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        RETURNING *
+      `;
 
-    const delRes = await this.db.query<DeliveryRow>(insertSql, [
-      tenantId,
-      dto.siteId,
-      dto.tankId || null,
-      dto.deliveryNoteRef.trim(),
-      dto.deliveryDate ? new Date(dto.deliveryDate) : new Date(),
-      dto.supplierName || 'NAFTAL',
-      dto.supplierNif || null,
-      dto.consumableType,
-      dto.volumeLiters,
-      dto.density || null,
-      unitPriceHt,
-      totalHt,
-      vatRate,
-      vatAmount,
-      totalTtc,
-      sha256Proof,
-    ]);
+      const delRes = await client.query<DeliveryRow>(insertSql, [
+        tenantId,
+        dto.siteId,
+        dto.tankId || null,
+        dto.deliveryNoteRef.trim(),
+        dto.deliveryDate ? new Date(dto.deliveryDate) : new Date(),
+        dto.supplierName || 'NAFTAL',
+        dto.supplierNif || null,
+        dto.consumableType,
+        dto.volumeLiters,
+        dto.density || null,
+        unitPriceHt,
+        totalHt,
+        vatRate,
+        vatAmount,
+        totalTtc,
+        sha256Proof,
+      ]);
 
-    // Mettre à jour le stock de la cuve si spécifiée
-    if (dto.tankId) {
-      await this.db.query(
-        `UPDATE site_consumable_tanks
-         SET current_level_liters = LEAST(capacity_liters, current_level_liters + $1),
-             unit_cost_ref_dzd = $2,
-             last_delivery_date = NOW(),
-             updated_at = NOW()
-         WHERE id = $3 AND tenant_id = $4`,
-        [dto.volumeLiters, unitPriceHt, dto.tankId, tenantId],
-      );
-    }
+      // Mettre à jour le stock de la cuve si spécifiée
+      if (dto.tankId) {
+        await client.query(
+          `UPDATE site_consumable_tanks
+           SET current_level_liters = LEAST(capacity_liters, current_level_liters + $1),
+               unit_cost_ref_dzd = $2,
+               last_delivery_date = NOW(),
+               updated_at = NOW()
+           WHERE id = $3 AND tenant_id = $4`,
+          [dto.volumeLiters, unitPriceHt, dto.tankId, tenantId],
+        );
+      }
 
-    return this.mapDeliveryRow(delRes.rows[0]);
+      return this.mapDeliveryRow(delRes.rows[0]);
+    });
   }
 
   /**
@@ -192,7 +198,9 @@ export class SiteConsumablesService {
     }
     sql += ` ORDER BY delivery_date DESC, created_at DESC`;
 
-    const res = await this.db.query<DeliveryRow>(sql, params);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<DeliveryRow>(sql, params),
+    );
     return res.rows.map((r) => this.mapDeliveryRow(r));
   }
 

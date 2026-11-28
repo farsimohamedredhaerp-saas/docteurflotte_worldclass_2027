@@ -6,10 +6,13 @@ import {
   Post,
   Query,
   Req,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { DecisionsService } from './decisions.service';
+import { DecisionsService, DecisionActor } from './decisions.service';
 import { JwtAuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import {
   ApproveDecisionDto,
   BudgetVarianceReport,
@@ -17,12 +20,24 @@ import {
   DecisionRecommendation,
   DecisionStatus,
   DismissDecisionDto,
+  UserRole,
 } from '@docteurflotte/contracts';
 
 @Controller('decisions')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class DecisionsController {
   constructor(private readonly decisionsService: DecisionsService) {}
+
+  private extractActor(req: AuthenticatedRequest): DecisionActor {
+    if (!req.tenantId || !req.user?.sub) {
+      throw new UnauthorizedException('Identité utilisateur authentifiée requise.');
+    }
+    return {
+      userId: req.user.sub,
+      email: req.user.email,
+      role: req.user.role,
+    };
+  }
 
   @Get()
   async listDecisions(
@@ -33,29 +48,49 @@ export class DecisionsController {
   }
 
   @Post('evaluate')
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+    UserRole.OPERATOR,
+  )
   async evaluateDecisions(@Req() req: AuthenticatedRequest): Promise<DecisionRecommendation[]> {
-    return this.decisionsService.evaluateTenantDecisions(req.tenantId);
+    return this.decisionsService.evaluateTenantDecisions(req.tenantId, this.extractActor(req));
   }
 
   @Post(':id/approve')
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+  )
   async approveDecision(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: ApproveDecisionDto,
   ): Promise<{ decision: DecisionRecommendation; workOrderId: string }> {
-    return this.decisionsService.approveDecision(req.tenantId, id, dto);
+    return this.decisionsService.approveDecision(req.tenantId, id, dto, this.extractActor(req));
   }
 
   @Post(':id/dismiss')
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+  )
   async dismissDecision(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: DismissDecisionDto,
   ): Promise<DecisionRecommendation> {
-    return this.decisionsService.dismissDecision(req.tenantId, id, dto);
+    return this.decisionsService.dismissDecision(req.tenantId, id, dto, this.extractActor(req));
   }
 
   @Post('budgets')
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER)
   async setBudget(
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateBudgetDto,

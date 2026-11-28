@@ -1,6 +1,6 @@
 // Fichier : apps/api/src/decisions/services/proactive-anomaly-daemon.service.ts
 import { Injectable, Logger } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 
 export interface TelemetryDriftEvent {
   vehicleId: string;
@@ -54,9 +54,6 @@ export class ProactiveAnomalyDaemonService {
     subsystem: string,
     anomalyType: string,
   ): Promise<boolean> {
-    const pool = this.db.getPool();
-    if (!pool) return false;
-
     const query = `
       SELECT id, cooldown_until, status
       FROM anomaly_cooldown_ledger
@@ -70,7 +67,9 @@ export class ProactiveAnomalyDaemonService {
       LIMIT 1;
     `;
 
-    const res = await pool.query(query, [tenantId, vehiclePlate, subsystem, anomalyType]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query(query, [tenantId, vehiclePlate, subsystem, anomalyType]),
+    );
     return res.rows.length > 0;
   }
 
@@ -79,9 +78,6 @@ export class ProactiveAnomalyDaemonService {
    * sur le sous-système concerné, rendant toute alerte proactive redondante.
    */
   async hasOpenWorkOrder(tenantId: string, vehicleId: string, subsystem: string): Promise<boolean> {
-    const pool = this.db.getPool();
-    if (!pool) return false;
-
     const query = `
       SELECT id, status, title
       FROM work_orders
@@ -93,7 +89,9 @@ export class ProactiveAnomalyDaemonService {
       LIMIT 1;
     `;
 
-    const res = await pool.query(query, [tenantId, vehicleId, `%${subsystem}%`]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query(query, [tenantId, vehicleId, `%${subsystem}%`]),
+    );
     return res.rows.length > 0;
   }
 
@@ -135,7 +133,6 @@ export class ProactiveAnomalyDaemonService {
     }
 
     // 3. Émission de la carte décisionnelle & Enregistrement dans le Ledger
-    const pool = this.db.getPool();
     const cooldownDate = new Date(Date.now() + ProactiveAnomalyDaemonService.DEFAULT_COOLDOWN_HOURS * 3600 * 1000);
 
     const fullEvidence = {
@@ -145,16 +142,15 @@ export class ProactiveAnomalyDaemonService {
       inactionRiskCostDzd: drift.inactionRiskCostDzd,
     };
 
-    let cardId: string;
-    if (pool) {
-      const insertQuery = `
-        INSERT INTO anomaly_cooldown_ledger (
-          tenant_id, vehicle_plate, subsystem, anomaly_type, severity,
-          status, evidence, cooldown_until, last_emitted_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, 'ACTIVE_CARD', $6, $7, NOW(), NOW())
-        RETURNING id;
-      `;
-      const res = await pool.query(insertQuery, [
+    const insertQuery = `
+      INSERT INTO anomaly_cooldown_ledger (
+        tenant_id, vehicle_plate, subsystem, anomaly_type, severity,
+        status, evidence, cooldown_until, last_emitted_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, 'ACTIVE_CARD', $6, $7, NOW(), NOW())
+      RETURNING id;
+    `;
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query(insertQuery, [
         tenantId,
         drift.vehiclePlate,
         drift.subsystem,
@@ -162,11 +158,9 @@ export class ProactiveAnomalyDaemonService {
         drift.severity,
         JSON.stringify(fullEvidence),
         cooldownDate.toISOString(),
-      ]);
-      cardId = res.rows[0].id;
-    } else {
-      cardId = `mock-card-${Date.now()}`;
-    }
+      ]),
+    );
+    const cardId: string = res.rows[0]?.id || `card-${Date.now()}`;
 
     const card: ProactiveCard = {
       id: cardId,
@@ -197,16 +191,15 @@ export class ProactiveAnomalyDaemonService {
    * Acquitte ou met en veille une carte décisionnelle pour X heures (ex: 72h).
    */
   async snoozeCard(tenantId: string, cardId: string, hours = 72): Promise<boolean> {
-    const pool = this.db.getPool();
-    if (!pool) return false;
-
     const cooldownDate = new Date(Date.now() + hours * 3600 * 1000);
     const query = `
       UPDATE anomaly_cooldown_ledger
       SET status = 'SNOOZED', cooldown_until = $1, updated_at = NOW()
       WHERE id = $2 AND tenant_id = $3;
     `;
-    const res = await pool.query(query, [cooldownDate.toISOString(), cardId, tenantId]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query(query, [cooldownDate.toISOString(), cardId, tenantId]),
+    );
     return (res.rowCount ?? 0) > 0;
   }
 
@@ -214,15 +207,14 @@ export class ProactiveAnomalyDaemonService {
    * Associe un Ordre de Travail créé à la carte décisionnelle pour clôturer l'anomalie.
    */
   async attachWorkOrder(tenantId: string, cardId: string, workOrderId: string): Promise<boolean> {
-    const pool = this.db.getPool();
-    if (!pool) return false;
-
     const query = `
       UPDATE anomaly_cooldown_ledger
       SET status = 'WORK_ORDER_CREATED', work_order_id = $1, updated_at = NOW()
       WHERE id = $2 AND tenant_id = $3;
     `;
-    const res = await pool.query(query, [workOrderId, cardId, tenantId]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query(query, [workOrderId, cardId, tenantId]),
+    );
     return (res.rowCount ?? 0) > 0;
   }
 }

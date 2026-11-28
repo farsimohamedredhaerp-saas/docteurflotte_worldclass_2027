@@ -64,16 +64,32 @@ services:
 
   # 4. Moteur de Routage Topographique Valhalla (Réseau routier Algérie 58 Wilayas)
   valhalla:
-    image: gisops/valhalla:latest
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
     container_name: df_sovereign_valhalla
     restart: always
     ports:
       - "8002:8002"
     environment:
-      - build_elevation=True
-      - build_admins=True
+      tile_urls: ${VALHALLA_PBF_URL:-}
+      min_x: "-8.7"
+      min_y: "18.9"
+      max_x: "12.0"
+      max_y: "37.2"
+      build_tar: "True"
+      build_admins: "True"
+      build_time_zones: "True"
+      build_elevation: ${VALHALLA_BUILD_ELEVATION:-False}
+      use_tiles_ignore_pbf: ${VALHALLA_USE_TILES_IGNORE_PBF:-True}
+      force_rebuild: "False"
+      serve_tiles: "True"
     volumes:
       - df_onprem_valhalla_data:/custom_files
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8002/status || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks:
       - sovereign_internal_net
 
@@ -136,7 +152,8 @@ services:
       NODE_ENV: production
       PORT: 3000
       NEXT_PUBLIC_API_URL: http://localhost:3001
-      NEXT_PUBLIC_MAP_SERVER_URL: http://localhost:8080/tiles
+      NEXT_PUBLIC_MAP_SERVER_URL: ${NEXT_PUBLIC_MAP_SERVER_URL:-/maps}
+      NEXT_PUBLIC_SOVEREIGN_OFFLINE_ONLY: ${NEXT_PUBLIC_SOVEREIGN_OFFLINE_ONLY:-true}
     ports:
       - "3000:3000"
     depends_on:

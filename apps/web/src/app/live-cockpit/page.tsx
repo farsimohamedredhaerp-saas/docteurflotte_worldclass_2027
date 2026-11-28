@@ -1,17 +1,36 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useTelemetryStream } from '../../components/live-cockpit/useTelemetryStream';
 import { TopCommandBar } from '../../components/live-cockpit/TopCommandBar';
 import { VehicleListSidebar } from '../../components/live-cockpit/VehicleListSidebar';
-import { FleetMap } from '../../components/live-cockpit/FleetMap';
-import { TelemetryCockpit } from '../../components/live-cockpit/TelemetryCockpit';
 import { useDemoMode } from '../../context/DemoModeContext';
 import { IconTruck, IconActivity, IconPlus } from '../../components/navigation/TechIcons';
 
+const FleetMap = dynamic(
+  () => import('../../components/live-cockpit/FleetMap').then((m) => m.FleetMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex-1 flex items-center justify-center text-xs font-mono text-[var(--df-cockpit-text-muted)]">
+        Initialisation de la carte vectorielle 58 Wilayas...
+      </div>
+    ),
+  }
+);
+
+const TelemetryCockpit = dynamic(
+  () => import('../../components/live-cockpit/TelemetryCockpit').then((m) => m.TelemetryCockpit),
+  { ssr: false }
+);
+
 export default function LiveCockpitPage() {
   const { isDemoMode, toggleDemoMode } = useDemoMode();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [topOffsetPx, setTopOffsetPx] = useState(0);
+
   const {
     fleet,
     selectedVehicle,
@@ -30,6 +49,17 @@ export default function LiveCockpitPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isCockpitOpen, setIsCockpitOpen] = useState(true);
+
+  useLayoutEffect(() => {
+    const updateOffset = () => {
+      if (!rootRef.current) return;
+      const top = Math.max(0, Math.round(rootRef.current.getBoundingClientRect().top));
+      setTopOffsetPx(top);
+    };
+    updateOffset();
+    window.addEventListener('resize', updateOffset);
+    return () => window.removeEventListener('resize', updateOffset);
+  }, [isDemoMode]);
 
   // Raccourcis clavier : Cmd+K / Ctrl+K (Recherche), Cmd+B / Ctrl+B (Volet gauche), Cmd+I / Ctrl+I (Volet droit)
   useEffect(() => {
@@ -52,18 +82,21 @@ export default function LiveCockpitPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleSelectVehicle = (id: string) => {
-    setSelectedVehicleId(id);
-    setIsCockpitOpen(true);
-  };
+  const handleSelectVehicle = useCallback(
+    (id: string) => {
+      setSelectedVehicleId(id);
+      setIsCockpitOpen(true);
+    },
+    [setSelectedVehicleId],
+  );
 
   return (
     <div
-      className="flex-1 w-full overflow-hidden flex flex-col font-sans antialiased select-none transition-colors duration-150"
+      ref={rootRef}
+      className="w-full overflow-hidden flex flex-col font-sans antialiased select-none transition-colors duration-150"
       style={{
-        flex: 1,
-        minHeight: 0,
-        height: '100%',
+        height: `calc(100dvh - ${topOffsetPx}px)`,
+        minHeight: '420px',
         width: '100%',
         maxWidth: '100vw',
         overflow: 'hidden',
@@ -148,6 +181,20 @@ export default function LiveCockpitPage() {
                 <span>Enregistrer un Actif</span>
               </Link>
 
+              <Link
+                href="/telematics"
+                className="flex-1 py-2 px-3 rounded text-xs font-bold text-center flex items-center justify-center gap-1.5 transition-colors"
+                style={{
+                  backgroundColor: 'var(--df-bg-surface-2)',
+                  color: 'var(--df-status-ok)',
+                  border: '1px solid var(--df-status-ok-border)',
+                  textDecoration: 'none',
+                }}
+              >
+                <IconActivity size={14} />
+                <span>Boîtiers GPS (IMEI)</span>
+              </Link>
+
               <button
                 type="button"
                 onClick={() => toggleDemoMode(true)}
@@ -166,13 +213,13 @@ export default function LiveCockpitPage() {
         </div>
       ) : (
         <div
-          className="flex-1 flex overflow-hidden relative"
+          className="flex-1 flex overflow-hidden relative min-h-0"
           style={{
             flex: 1,
             display: 'flex',
             overflow: 'hidden',
             position: 'relative',
-            height: 'calc(100vh - 48px)',
+            minHeight: 0,
             width: '100%',
           }}
         >

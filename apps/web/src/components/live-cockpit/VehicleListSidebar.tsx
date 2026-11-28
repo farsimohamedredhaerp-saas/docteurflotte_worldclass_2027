@@ -52,6 +52,7 @@ export function VehicleListSidebar({
     if (searchFilter.trim()) {
       const q = searchFilter.toLowerCase().trim();
       const matchPlate = v.registrationNumber.toLowerCase().includes(q);
+      const matchName = (v.assetName || '').toLowerCase().includes(q);
       const matchVin = v.vin.toLowerCase().includes(q);
       const matchDriver = v.driverName.toLowerCase().includes(q);
       const matchModel = `${v.make} ${v.model}`.toLowerCase().includes(q);
@@ -60,7 +61,7 @@ export function VehicleListSidebar({
         d.codeString.toLowerCase().includes(q)
       );
       const matchDvir = v.dvirStatus?.isBlocked && (q.includes('dvir') || q.includes('consign'));
-      return matchPlate || matchVin || matchDriver || matchModel || matchWilaya || matchDtc || Boolean(matchDvir);
+      return matchPlate || matchName || matchVin || matchDriver || matchModel || matchWilaya || matchDtc || Boolean(matchDvir);
     }
 
     return true;
@@ -336,7 +337,7 @@ export function VehicleListSidebar({
               };
             } else if (vehicle.status === 'IDLE_WARNING') {
               statusDot = 'bg-amber-500';
-              statusLabel = 'Ralenti (850 RPM)';
+              statusLabel = vehicle.can.engineRpm > 0 ? `Ralenti (${vehicle.can.engineRpm} RPM)` : 'Ralenti';
               statusBadgeStyle = {
                 backgroundColor: 'var(--df-status-warning-bg)',
                 color: 'var(--df-status-warning-text)',
@@ -400,16 +401,18 @@ export function VehicleListSidebar({
                     >
                       {vehicle.registrationNumber}
                     </span>
-                    <span
-                      className="text-[9px] font-mono px-1 py-0.2 rounded-xs"
-                      style={{
-                        backgroundColor: 'var(--df-cockpit-card-bg)',
-                        border: '1px solid var(--df-cockpit-border)',
-                        color: 'var(--df-cockpit-text-muted)',
-                      }}
-                    >
-                      W{vehicle.wilayaCode}
-                    </span>
+                    {vehicle.wilayaCode && (
+                      <span
+                        className="text-[9px] font-mono px-1 py-0.2 rounded-xs"
+                        style={{
+                          backgroundColor: 'var(--df-cockpit-card-bg)',
+                          border: '1px solid var(--df-cockpit-border)',
+                          color: 'var(--df-cockpit-text-muted)',
+                        }}
+                      >
+                        W{vehicle.wilayaCode}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -442,19 +445,22 @@ export function VehicleListSidebar({
                   </div>
                 </div>
 
-                {/* Ligne 2 : Marque, Modèle & Chauffeur */}
+                {/* Ligne 2 : Désignation Actif / Marque & Modèle / Chauffeur */}
                 <div className="flex items-center justify-between text-[11px]">
                   <span
-                    className="truncate max-w-[170px] font-medium"
+                    className="truncate max-w-[180px] font-medium"
                     style={{ color: 'var(--df-cockpit-text-body)' }}
+                    title={[vehicle.assetName, vehicle.make, vehicle.model].filter(Boolean).join(' • ')}
                   >
-                    {vehicle.make} {vehicle.model}
+                    {vehicle.assetName && !`${vehicle.make} ${vehicle.model}`.toLowerCase().includes(vehicle.assetName.toLowerCase())
+                      ? `${vehicle.assetName} • ${[vehicle.make, vehicle.model].filter(Boolean).join(' ')}`
+                      : [vehicle.make, vehicle.model].filter(Boolean).join(' ') || vehicle.assetName}
                   </span>
                   <span
                     className="text-[10px] font-mono truncate max-w-[90px]"
                     style={{ color: 'var(--df-cockpit-text-muted)' }}
                   >
-                    {vehicle.driverName}
+                    {vehicle.boundDeviceImei ? `GPS ${vehicle.boundDeviceImei.slice(-6)}` : vehicle.driverName}
                   </span>
                 </div>
 

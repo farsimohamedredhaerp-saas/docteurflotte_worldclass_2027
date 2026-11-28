@@ -2,7 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { AuthClient, NavbarSession } from '../../lib/api-auth';
+import { ROUTES } from '../../lib/routes';
 import { TenantIdentityBadge } from './TenantIdentityBadge';
 import { NavFeaturesMenu } from './NavFeaturesMenu';
 import { UserMenuDropdown } from './UserMenuDropdown';
@@ -21,6 +23,7 @@ interface NavbarProps {
 
 export function Navbar({ onResetDemo }: NavbarProps) {
   const { t, dir, isRtl } = useI18n();
+  const router = useRouter();
   const [session, setSession] = useState<NavbarSession | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
@@ -64,8 +67,11 @@ export function Navbar({ onResetDemo }: NavbarProps) {
   }, []);
 
   const handleLogout = () => {
+    void AuthClient.logoutServer();
     AuthClient.clearSession();
     setSession(null);
+    router.push(ROUTES.LOGIN);
+    router.refresh();
   };
 
   return (
@@ -132,8 +138,8 @@ export function Navbar({ onResetDemo }: NavbarProps) {
           </button>
 
           <Link
-            href="/"
-            aria-label="DocteurFlotte - Retour à l'accueil"
+            href={session?.token ? ROUTES.DASHBOARD : ROUTES.LANDING}
+            aria-label={session?.token ? 'DocteurFlotte - Tableau de bord exécutif' : "DocteurFlotte - Retour à l'accueil"}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -211,20 +217,6 @@ export function Navbar({ onResetDemo }: NavbarProps) {
           {sessionReady && <TenantIdentityBadge tenant={session?.tenant ?? null} />}
         </div>
 
-        {/* SECTION CENTRALE : MENU DE FONCTIONNALITÉS PROFESSIONNEL (DESKTOP) */}
-        <div
-          className="hidden lg:flex"
-          style={{
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 1,
-            minWidth: 0,
-            position: 'relative',
-          }}
-        >
-          <NavFeaturesMenu />
-        </div>
-
         {/* SECTION DROITE : RACCOURCIS CRITIQUES, THÈME & PROFIL */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
           {/* BOUTON COMMAND PALETTE ⌘K */}
@@ -249,11 +241,11 @@ export function Navbar({ onResetDemo }: NavbarProps) {
             }}
           >
             <IconSearch size={12} strokeWidth={2} style={{ color: 'var(--df-text-muted)' }} />
-            <span className="hidden xl:inline" style={{ color: 'var(--df-text-muted)' }}>
-              {t('navigation.search.placeholder')}
+            <span className="hidden md:inline" style={{ color: 'var(--df-text-muted)' }}>
+              Rechercher
             </span>
             <kbd
-              className="hidden 2xl:inline"
+              className="hidden sm:inline"
               style={{
                 fontFamily: 'var(--df-font-mono)',
                 fontSize: '0.62rem',
@@ -348,6 +340,24 @@ export function Navbar({ onResetDemo }: NavbarProps) {
         </div>
       </div>
 
+      {/* 2B. BARRE DE NAVIGATION PRINCIPALE PLEINE LARGEUR (SANS TRONCATURE DES MENUS) */}
+      <div
+        className="hidden lg:flex"
+        style={{
+          width: '100%',
+          padding: '0.32rem 1rem',
+          borderTop: '1px solid var(--df-border-subtle)',
+          background: 'var(--df-bg-surface-1)',
+          alignItems: 'center',
+          justifyContent: 'center',
+          boxSizing: 'border-box',
+          overflow: 'visible',
+          position: 'relative',
+        }}
+      >
+        <NavFeaturesMenu session={session} />
+      </div>
+
       {/* 3. TIROIR DE NAVIGATION MOBILE ET TABLETTE (< 1024px) */}
       <MobileNavDrawer
         isOpen={isMobileDrawerOpen}
@@ -359,6 +369,7 @@ export function Navbar({ onResetDemo }: NavbarProps) {
       <CommandPaletteModal
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
+        session={session}
       />
     </header>
   );

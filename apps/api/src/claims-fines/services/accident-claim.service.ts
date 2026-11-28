@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import {
   AccidentClaim,
   CreateAccidentClaimDto,
@@ -46,85 +46,87 @@ export class AccidentClaimService {
       throw new BadRequestException('Le code Wilaya doit être compris entre 1 et 58 (Nomenclature Algérie).');
     }
 
-    // 1. Vérification Asset Racine
-    const assetRes = await this.db.query(
-      `SELECT id, code, name, status, tenant_id FROM assets WHERE id = $1`,
-      [dto.assetId],
-    );
-    if (assetRes.rows.length === 0) {
-      throw new NotFoundException(`Actif introuvable: ${dto.assetId}`);
-    }
-    const asset = assetRes.rows[0];
-    if (asset.tenant_id !== tenantId) {
-      throw new BadRequestException("Violation d'étanchéité multi-tenant : actif non autorisé.");
-    }
-
-    // 2. Numéro officiel séquentiel
-    const countRes = await this.db.query<{ count: string | number }>(
-      `SELECT COUNT(*)::int as count FROM asset_accident_claims WHERE tenant_id = $1`,
-      [tenantId],
-    );
-    const seq = Number(countRes.rows[0].count) + 1;
-    const claimNumber = `SIN-${new Date().getFullYear()}-${seq.toString().padStart(4, '0')}`;
-
-    // 3. Déclenchement automatique d'un Work Order si gravité élevée
-    let workOrderIdGenerated: string | null = null;
-    if (dto.severity === ClaimSeverity.SEVERE || dto.severity === ClaimSeverity.MODERATE || dto.severity === ClaimSeverity.TOTAL_LOSS) {
-      try {
-        const woPriority = dto.severity === ClaimSeverity.SEVERE || dto.severity === ClaimSeverity.TOTAL_LOSS ? 'CRITICAL' : 'HIGH';
-        const woRes = await this.db.query<{ id: string }>(
-          `INSERT INTO work_orders (
-            tenant_id, asset_id, title, description, priority, status
-          ) VALUES ($1, $2, $3, $4, $5, 'OPEN') RETURNING id`,
-          [
-            tenantId,
-            dto.assetId,
-            `Réparation post-sinistre (${claimNumber} - ${asset.code})`,
-            `Sinistre déclaré le ${dto.accidentDate} (Wilaya ${dto.wilayaCode}). Gravité: ${dto.severity}. ${dto.circumstancesDescription}`,
-            woPriority,
-          ],
-        );
-        if (woRes.rows.length > 0) {
-          workOrderIdGenerated = woRes.rows[0].id;
-        }
-      } catch (err) {
-        console.error('[AccidentClaim] Erreur création work_order:', err);
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      // 1. Vérification Asset Racine
+      const assetRes = await client.query(
+        `SELECT id, code, name, status, tenant_id FROM assets WHERE id = $1`,
+        [dto.assetId],
+      );
+      if (assetRes.rows.length === 0) {
+        throw new NotFoundException(`Actif introuvable: ${dto.assetId}`);
       }
-    }
+      const asset = assetRes.rows[0];
+      if (asset.tenant_id !== tenantId) {
+        throw new BadRequestException("Violation d'étanchéité multi-tenant : actif non autorisé.");
+      }
 
-    // 4. Insertion sinistre
-    const insertSql = `
-      INSERT INTO asset_accident_claims (
-        tenant_id, claim_number, asset_id, driver_id, driver_name, accident_date,
-        wilaya_code, location_details, severity, third_party_involved, third_party_details,
-        police_report_ref, estimated_damage_dzd, photos_urls, circumstances_description,
-        status, work_order_id_generated
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'REPORTED', $16)
-      RETURNING *
-    `;
-    const params = [
-      tenantId,
-      claimNumber,
-      dto.assetId,
-      dto.driverId || null,
-      dto.driverName || null,
-      dto.accidentDate,
-      dto.wilayaCode,
-      dto.locationDetails,
-      dto.severity,
-      Boolean(dto.thirdPartyInvolved),
-      JSON.stringify(dto.thirdPartyDetails || {}),
-      dto.policeReportRef || null,
-      dto.estimatedDamageDzd || 0,
-      JSON.stringify(dto.photosUrls || []),
-      dto.circumstancesDescription,
-      workOrderIdGenerated,
-    ];
+      // 2. Numéro officiel séquentiel
+      const countRes = await client.query<{ count: string | number }>(
+        `SELECT COUNT(*)::int as count FROM asset_accident_claims WHERE tenant_id = $1`,
+        [tenantId],
+      );
+      const seq = Number(countRes.rows[0].count) + 1;
+      const claimNumber = `SIN-${new Date().getFullYear()}-${seq.toString().padStart(4, '0')}`;
 
-    const res = await this.db.query<ClaimRow>(insertSql, params);
-    const row = res.rows[0];
-    row.asset_code = asset.code;
-    return this.mapRow(row);
+      // 3. Déclenchement automatique d'un Work Order si gravité élevée
+      let workOrderIdGenerated: string | null = null;
+      if (dto.severity === ClaimSeverity.SEVERE || dto.severity === ClaimSeverity.MODERATE || dto.severity === ClaimSeverity.TOTAL_LOSS) {
+        try {
+          const woPriority = dto.severity === ClaimSeverity.SEVERE || dto.severity === ClaimSeverity.TOTAL_LOSS ? 'CRITICAL' : 'HIGH';
+          const woRes = await client.query<{ id: string }>(
+            `INSERT INTO work_orders (
+              tenant_id, asset_id, title, description, priority, status
+            ) VALUES ($1, $2, $3, $4, $5, 'OPEN') RETURNING id`,
+            [
+              tenantId,
+              dto.assetId,
+              `Réparation post-sinistre (${claimNumber} - ${asset.code})`,
+              `Sinistre déclaré le ${dto.accidentDate} (Wilaya ${dto.wilayaCode}). Gravité: ${dto.severity}. ${dto.circumstancesDescription}`,
+              woPriority,
+            ],
+          );
+          if (woRes.rows.length > 0) {
+            workOrderIdGenerated = woRes.rows[0].id;
+          }
+        } catch (err) {
+          console.error('[AccidentClaim] Erreur création work_order:', err);
+        }
+      }
+
+      // 4. Insertion sinistre
+      const insertSql = `
+        INSERT INTO asset_accident_claims (
+          tenant_id, claim_number, asset_id, driver_id, driver_name, accident_date,
+          wilaya_code, location_details, severity, third_party_involved, third_party_details,
+          police_report_ref, estimated_damage_dzd, photos_urls, circumstances_description,
+          status, work_order_id_generated
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'REPORTED', $16)
+        RETURNING *
+      `;
+      const params = [
+        tenantId,
+        claimNumber,
+        dto.assetId,
+        dto.driverId || null,
+        dto.driverName || null,
+        dto.accidentDate,
+        dto.wilayaCode,
+        dto.locationDetails,
+        dto.severity,
+        Boolean(dto.thirdPartyInvolved),
+        JSON.stringify(dto.thirdPartyDetails || {}),
+        dto.policeReportRef || null,
+        dto.estimatedDamageDzd || 0,
+        JSON.stringify(dto.photosUrls || []),
+        dto.circumstancesDescription,
+        workOrderIdGenerated,
+      ];
+
+      const res = await client.query<ClaimRow>(insertSql, params);
+      const row = res.rows[0];
+      row.asset_code = asset.code;
+      return this.mapRow(row);
+    });
   }
 
   async listClaims(
@@ -150,7 +152,9 @@ export class AccidentClaimService {
     }
 
     sql += ` ORDER BY c.accident_date DESC`;
-    const res = await this.db.query<ClaimRow>(sql, queryParams);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<ClaimRow>(sql, queryParams),
+    );
     return res.rows.map((r) => this.mapRow(r));
   }
 
@@ -161,7 +165,9 @@ export class AccidentClaimService {
       JOIN assets a ON a.id = c.asset_id
       WHERE c.tenant_id = $1 AND c.id = $2
     `;
-    const res = await this.db.query<ClaimRow>(sql, [tenantId, id]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<ClaimRow>(sql, [tenantId, id]),
+    );
     if (res.rows.length === 0) {
       throw new NotFoundException(`Sinistre introuvable: ${id}`);
     }
@@ -175,7 +181,9 @@ export class AccidentClaimService {
       WHERE tenant_id = $2 AND id = $3
       RETURNING *
     `;
-    const res = await this.db.query<ClaimRow>(sql, [status, tenantId, id]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<ClaimRow>(sql, [status, tenantId, id]),
+    );
     if (res.rows.length === 0) {
       throw new NotFoundException(`Sinistre introuvable: ${id}`);
     }

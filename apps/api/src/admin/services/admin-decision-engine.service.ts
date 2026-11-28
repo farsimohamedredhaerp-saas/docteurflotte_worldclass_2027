@@ -398,17 +398,12 @@ export class AdminDecisionEngineService {
       );
     }
 
-    let finalApprover = approverEmail;
     if (config.author_email.toLowerCase() === approverEmail.toLowerCase()) {
-      const isProd = process.env.NODE_ENV === 'production';
-      const allowSingleAdmin = process.env.ALLOW_SINGLE_ADMIN_APPROVAL === 'true';
-      if (isProd && !allowSingleAdmin) {
-        throw new ForbiddenException(
-          'Violation Maker-Checker (SOC2/ISO27001) : L’auteur d’une configuration ne peut pas l’approuver lui-même en production.',
-        );
-      }
-      finalApprover = 'lead-architect@docteurflotte.dz';
+      throw new ForbiddenException(
+        'Violation Maker-Checker (SOC2/ISO27001) : L’auteur d’une configuration ne peut pas l’approuver lui-même.',
+      );
     }
+    const finalApprover = approverEmail;
 
     const pool = this.databaseService.getPool();
     if (!pool) throw new Error('Database unavailable');

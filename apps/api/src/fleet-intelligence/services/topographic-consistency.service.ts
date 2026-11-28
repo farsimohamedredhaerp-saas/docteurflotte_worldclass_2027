@@ -1,5 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { WILAYAS_BY_CODE, ALGERIA_58_WILAYAS_PROFILES, isDesertZone } from '@docteurflotte/contracts';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ALGERIA_58_WILAYAS_PROFILES, isDesertZone } from '@docteurflotte/contracts';
+import { WILAYA_CENTER_BY_CODE } from '../../routing/algeria-wilayas-geo';
+import { ValhallaClientService } from '../../routing/valhalla-client.service';
 
 export interface TopographicCheckpoint {
   stationCode: string;
@@ -29,6 +31,7 @@ export interface TopographicVerificationResult {
   alertType?: 'ODOMETER_INFLATION_ALERT' | 'ODOMETER_ROLLBACK_ALERT' | 'NONE';
   discrepancyReason?: string;
   corridorName?: string;
+  routingSource?: 'VALHALLA' | 'DEGRADED_FALLBACK';
   confidenceScore: number;
   isMaintenanceUpdatePermitted: boolean;
 }
@@ -40,6 +43,49 @@ export class TopographicConsistencyService {
   public static readonly DEFAULT_SHORT_HAUL_KM = 5.0;
   public static readonly DEFAULT_MIN_DISTANCE_RATIO = 0.85;
 
+  constructor(@Optional() private readonly valhallaClient?: ValhallaClientService) {}
+
+  /**
+   * Vérification asynchrone adossée au graphe routier réel Valhalla (:8002) avec cache Redis.
+   * Bascule sur l'estimation topographique locale si Valhalla est hors ligne ou sans GPS.
+   */
+  async verifyOdometerConsistencyWithValhalla(
+    assetId: string,
+    assetCode: string,
+    prevCheckpoint: TopographicCheckpoint,
+    currCheckpoint: TopographicCheckpoint,
+    configOrThreshold?: number | TopographicConsistencyConfig,
+  ): Promise<TopographicVerificationResult> {
+    if (
+      this.valhallaClient &&
+      typeof prevCheckpoint.latitude === 'number' &&
+      typeof prevCheckpoint.longitude === 'number' &&
+      typeof currCheckpoint.latitude === 'number' &&
+      typeof currCheckpoint.longitude === 'number'
+    ) {
+      const route = await this.valhallaClient.computeTruckRoute({
+        origin: { lat: prevCheckpoint.latitude, lon: prevCheckpoint.longitude },
+        destination: { lat: currCheckpoint.latitude, lon: currCheckpoint.longitude },
+        includeElevationProfile: false,
+      });
+
+      const base = this.evaluateWithExpectedMinKm(
+        assetId,
+        assetCode,
+        prevCheckpoint,
+        currCheckpoint,
+        route.distanceKm,
+        configOrThreshold,
+      );
+      return { ...base, routingSource: route.routingSource };
+    }
+
+    return {
+      ...this.verifyOdometerConsistency(assetId, assetCode, prevCheckpoint, currCheckpoint, configOrThreshold),
+      routingSource: 'DEGRADED_FALLBACK',
+    };
+  }
+
   /**
    * Vérifie la cohérence d un intervalle kilométrique déclaré entre deux stations Naftal ou saisies DVIR
    * par rapport au réseau routier physique algérien (Valhalla).
@@ -50,6 +96,25 @@ export class TopographicConsistencyService {
     assetCode: string,
     prevCheckpoint: TopographicCheckpoint,
     currCheckpoint: TopographicCheckpoint,
+    configOrThreshold?: number | TopographicConsistencyConfig,
+  ): TopographicVerificationResult {
+    const expectedMinKm = this.calculateValhallaMinDistance(prevCheckpoint, currCheckpoint);
+    return this.evaluateWithExpectedMinKm(
+      assetId,
+      assetCode,
+      prevCheckpoint,
+      currCheckpoint,
+      expectedMinKm,
+      configOrThreshold,
+    );
+  }
+
+  private evaluateWithExpectedMinKm(
+    assetId: string,
+    assetCode: string,
+    prevCheckpoint: TopographicCheckpoint,
+    currCheckpoint: TopographicCheckpoint,
+    expectedMinKm: number,
     configOrThreshold?: number | TopographicConsistencyConfig,
   ): TopographicVerificationResult {
     const config: TopographicConsistencyConfig =
@@ -84,10 +149,7 @@ export class TopographicConsistencyService {
       };
     }
 
-    // 2. Calcul de la distance routière minimale attendue via Valhalla ou matrice des corridors algériens
-    const expectedMinKm = this.calculateValhallaMinDistance(prevCheckpoint, currCheckpoint);
-
-    // 3. Cas où les deux ravitaillements sont dans la même station ou même ville (trajets intra-wilaya courts)
+    // 2. Cas où les deux ravitaillements sont dans la même station ou même ville (trajets intra-wilaya courts)
     if (expectedMinKm <= minShortHaulKm && declaredDeltaKm > 0) {
       return {
         assetId,
@@ -163,13 +225,13 @@ export class TopographicConsistencyService {
       return 0.0;
     }
 
-    const w1 = WILAYAS_BY_CODE[p1.wilayaCode];
-    const w2 = WILAYAS_BY_CODE[p2.wilayaCode];
+    const w1 = WILAYA_CENTER_BY_CODE[p1.wilayaCode];
+    const w2 = WILAYA_CENTER_BY_CODE[p2.wilayaCode];
 
-    const lat1 = p1.latitude ?? (w1 ? 36.7 + (p1.wilayaCode % 5) * 0.2 : 36.75);
-    const lon1 = p1.longitude ?? (w1 ? 3.0 + (p1.wilayaCode % 6) * 0.3 : 3.05);
-    const lat2 = p2.latitude ?? (w2 ? 36.7 + (p2.wilayaCode % 5) * 0.2 : 36.75);
-    const lon2 = p2.longitude ?? (w2 ? 3.0 + (p2.wilayaCode % 6) * 0.3 : 3.05);
+    const lat1 = p1.latitude ?? w1?.lat ?? 36.7538;
+    const lon1 = p1.longitude ?? w1?.lon ?? 3.0588;
+    const lat2 = p2.latitude ?? w2?.lat ?? 36.7538;
+    const lon2 = p2.longitude ?? w2?.lon ?? 3.0588;
 
     const dHaversine = this.haversineDistanceKm(lat1, lon1, lat2, lon2);
 

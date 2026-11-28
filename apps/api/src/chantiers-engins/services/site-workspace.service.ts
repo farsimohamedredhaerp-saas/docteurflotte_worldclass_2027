@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException, Logger, Optional } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import {
   SiteWorkspace,
   CreateSiteWorkspaceDto,
@@ -57,7 +57,9 @@ export class SiteWorkspaceService {
 
     sql += ` ORDER BY s.created_at DESC`;
 
-    const res = await this.db.query<SiteWorkspaceRow>(sql, params);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<SiteWorkspaceRow>(sql, params),
+    );
     return res.rows.map((r) => this.mapRowToWorkspace(r));
   }
 
@@ -69,7 +71,9 @@ export class SiteWorkspaceService {
       FROM site_workspaces s
       WHERE s.tenant_id = $1 AND s.id = $2
     `;
-    const res = await this.db.query<SiteWorkspaceRow>(sql, [tenantId, siteId]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<SiteWorkspaceRow>(sql, [tenantId, siteId]),
+    );
     if (res.rows.length === 0) {
       throw new NotFoundException(`Chantier introuvable: ${siteId}`);
     }
@@ -84,34 +88,36 @@ export class SiteWorkspaceService {
       throw new BadRequestException('Le code et le nom du chantier sont obligatoires');
     }
 
-    const checkSql = `SELECT id FROM site_workspaces WHERE tenant_id = $1 AND code = $2`;
-    const checkRes = await this.db.query(checkSql, [tenantId, dto.code]);
-    if (checkRes.rows.length > 0) {
-      throw new BadRequestException(`Un chantier avec le code '${dto.code}' existe déjà.`);
-    }
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      const checkSql = `SELECT id FROM site_workspaces WHERE tenant_id = $1 AND code = $2`;
+      const checkRes = await client.query(checkSql, [tenantId, dto.code]);
+      if (checkRes.rows.length > 0) {
+        throw new BadRequestException(`Un chantier avec le code '${dto.code}' existe déjà.`);
+      }
 
-    const insertSql = `
-      INSERT INTO site_workspaces (
-        tenant_id, code, name, wilaya_code, location_details, client_name, manager_name,
-        start_date, target_end_date, budget_allocated_dzd, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'ACTIVE')
-      RETURNING *
-    `;
-    const params = [
-      tenantId,
-      dto.code,
-      dto.name,
-      dto.wilayaCode,
-      dto.locationDetails || null,
-      dto.clientName || null,
-      dto.managerName || null,
-      dto.startDate,
-      dto.targetEndDate || null,
-      dto.budgetAllocatedDzd || 0,
-    ];
+      const insertSql = `
+        INSERT INTO site_workspaces (
+          tenant_id, code, name, wilaya_code, location_details, client_name, manager_name,
+          start_date, target_end_date, budget_allocated_dzd, status
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'ACTIVE')
+        RETURNING *
+      `;
+      const params = [
+        tenantId,
+        dto.code,
+        dto.name,
+        dto.wilayaCode,
+        dto.locationDetails || null,
+        dto.clientName || null,
+        dto.managerName || null,
+        dto.startDate,
+        dto.targetEndDate || null,
+        dto.budgetAllocatedDzd || 0,
+      ];
 
-    const res = await this.db.query<SiteWorkspaceRow>(insertSql, params);
-    return this.mapRowToWorkspace(res.rows[0]);
+      const res = await client.query<SiteWorkspaceRow>(insertSql, params);
+      return this.mapRowToWorkspace(res.rows[0]);
+    });
   }
 
   async updateSiteStatus(tenantId: string, siteId: string, status: SiteStatus): Promise<SiteWorkspace> {
@@ -122,7 +128,9 @@ export class SiteWorkspaceService {
       WHERE tenant_id = $2 AND id = $3
       RETURNING *
     `;
-    const res = await this.db.query<SiteWorkspaceRow>(sql, [status, tenantId, siteId]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<SiteWorkspaceRow>(sql, [status, tenantId, siteId]),
+    );
     if (res.rows.length === 0) {
       throw new NotFoundException(`Chantier introuvable: ${siteId}`);
     }
@@ -149,12 +157,14 @@ export class SiteWorkspaceService {
     }
 
     // Fallback direct si le pont fiscal n'est pas injecté
-    const updateRes = await this.db.query<SiteWorkspaceRow>(
-      `UPDATE site_workspaces
-       SET total_revenue_dzd = total_revenue_dzd + $1, updated_at = NOW()
-       WHERE id = $2 AND tenant_id = $3
-       RETURNING *`,
-      [dto.amountHtDzd, dto.siteId, tenantId],
+    const updateRes = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<SiteWorkspaceRow>(
+        `UPDATE site_workspaces
+         SET total_revenue_dzd = total_revenue_dzd + $1, updated_at = NOW()
+         WHERE id = $2 AND tenant_id = $3
+         RETURNING *`,
+        [dto.amountHtDzd, dto.siteId, tenantId],
+      ),
     );
 
     if (updateRes.rows.length === 0) {

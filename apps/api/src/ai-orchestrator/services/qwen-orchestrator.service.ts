@@ -38,7 +38,7 @@ export class QwenOrchestratorService {
     private readonly draftManager: DraftActionManagerService,
   ) {}
 
-  async processOperatorPrompt(prompt: string, operatorId: string) {
+  async processOperatorPrompt(prompt: string, operatorId: string, tenantId?: string) {
     const pendingDrafts: DraftTransaction[] = [];
     const executedReadTools: Array<{ tool: string; output: Record<string, unknown> }> = [];
 
@@ -84,7 +84,7 @@ RÈGLES ABSOLUES :
             });
           } else if (policy === ToolExecutionPolicy.DRAFT_MUTATION) {
             // Interception sécurisée : Création d'un Draft sans écriture directe en BDD
-            const draft = await this.draftManager.createDraft(toolName, validatedArgs, operatorId);
+            const draft = await this.draftManager.createDraft(toolName, validatedArgs, operatorId, tenantId);
             pendingDrafts.push(draft);
 
             messages.push({
@@ -117,7 +117,7 @@ RÈGLES ABSOLUES :
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Ollama inaccessible ou erreur (${errMsg}). Bascule vers l'orchestrateur déterministe fallback.`);
-      return this.deterministicFallbackOrchestration(prompt, operatorId);
+      return this.deterministicFallbackOrchestration(prompt, operatorId, tenantId);
     }
   }
 
@@ -189,7 +189,11 @@ RÈGLES ABSOLUES :
   /**
    * Orchestration déterministe de secours (Fail-Safe Local) lorsque Ollama n'est pas démarré
    */
-  private async deterministicFallbackOrchestration(prompt: string, operatorId: string) {
+  private async deterministicFallbackOrchestration(
+    prompt: string,
+    operatorId: string,
+    tenantId?: string,
+  ) {
     const pendingDrafts: DraftTransaction[] = [];
     const executedReadTools: Array<{ tool: string; output: Record<string, unknown> }> = [];
     const p = prompt.toLowerCase();
@@ -233,7 +237,7 @@ RÈGLES ABSOLUES :
         diagnostic_initial: "Défaut de charge alternateur signalé à l'arrêt sur corridor RN1.",
       };
 
-      const draft = await this.draftManager.createDraft('creer_ordre_reparation', woArgs, operatorId);
+      const draft = await this.draftManager.createDraft('creer_ordre_reparation', woArgs, operatorId, tenantId);
       pendingDrafts.push(draft);
     }
 
@@ -245,7 +249,7 @@ RÈGLES ABSOLUES :
         ecart_cusum_litres: 38.5,
         motif_suspicion: 'Écart CUSUM anormal à vitesse nulle',
       };
-      const draft = await this.draftManager.createDraft('bloquer_carte_carburant', cardArgs, operatorId);
+      const draft = await this.draftManager.createDraft('bloquer_carte_carburant', cardArgs, operatorId, tenantId);
       pendingDrafts.push(draft);
     }
 

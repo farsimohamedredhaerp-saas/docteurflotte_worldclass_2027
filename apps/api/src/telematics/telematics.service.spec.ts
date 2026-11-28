@@ -4,6 +4,7 @@ import { TraccarAdapterService } from './traccar-adapter.service';
 import { DatabaseService } from '../database/database.service';
 import {
   AssetStatus,
+  BindingApprovalStatus,
   DeviceStatus,
   MeterType,
 } from '@docteurflotte/contracts';
@@ -78,7 +79,7 @@ describe('TelematicsService (Unit)', () => {
     expect(res.name).toBe('Tracker GPS Scania 01');
   });
 
-  it('bindDeviceToAsset appaire un boîtier à un actif et désactive les liaisons antérieures', async () => {
+  it('bindDeviceToAsset crée une demande PENDING_ADMIN_APPROVAL sans activer immédiatement', async () => {
     // 1. SELECT asset
     mockClient.query.mockResolvedValueOnce({
       rows: [{ id: 'asset-1', name: 'Scania R450', code: 'PL-16-001-DZ' }],
@@ -87,9 +88,9 @@ describe('TelematicsService (Unit)', () => {
     mockClient.query.mockResolvedValueOnce({
       rows: [{ id: 'dev-1', name: 'Tracker GPS', unique_id: '864200051234567' }],
     });
-    // 3. UPDATE anciens bindings
-    mockClient.query.mockResolvedValueOnce({ rowCount: 1 });
-    // 4. INSERT nouveau binding
+    // 3. UPDATE anciennes demandes PENDING
+    mockClient.query.mockResolvedValueOnce({ rowCount: 0 });
+    // 4. INSERT nouveau binding en attente Admin SaaS
     mockClient.query.mockResolvedValueOnce({
       rows: [
         {
@@ -98,18 +99,21 @@ describe('TelematicsService (Unit)', () => {
           asset_id: 'asset-1',
           device_id: 'dev-1',
           bound_at: new Date(),
-          is_active: true,
+          is_active: false,
+          approval_status: 'PENDING_ADMIN_APPROVAL',
+          requested_by_email: 'fleet@tenant.dz',
           created_at: new Date(),
         },
       ],
     });
 
-    const res = await service.bindDeviceToAsset('tenant-1', 'asset-1', 'dev-1');
+    const res = await service.bindDeviceToAsset('tenant-1', 'asset-1', 'dev-1', 'fleet@tenant.dz');
 
     expect(res.id).toBe('bind-1');
     expect(res.assetName).toBe('Scania R450');
     expect(res.deviceName).toBe('Tracker GPS');
-    expect(res.isActive).toBe(true);
+    expect(res.isActive).toBe(false);
+    expect(res.approvalStatus).toBe(BindingApprovalStatus.PENDING_ADMIN_APPROVAL);
   });
 
   it('ingestPosition dédoublonne strictement si traccar_position_id existe déjà (Idempotence)', async () => {

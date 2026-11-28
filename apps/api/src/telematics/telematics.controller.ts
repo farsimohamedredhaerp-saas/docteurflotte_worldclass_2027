@@ -2,13 +2,18 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
+  Optional,
   Param,
   Post,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { TelematicsService } from './telematics.service';
+import { TelemetryStorageService } from '../fleet-intelligence/services/telemetry-storage.service';
 import { JwtAuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
 import {
   AssetDeviceBinding,
@@ -17,20 +22,40 @@ import {
   IngestPositionDto,
   RegisterDeviceDto,
   TelematicsDevice,
+  TelematicsSyncReport,
   TraccarGatewayHealth,
+  UserRole,
 } from '@docteurflotte/contracts';
 
 @Controller('telematics')
 @UseGuards(JwtAuthGuard)
 export class TelematicsController {
-  constructor(private readonly telematicsService: TelematicsService) { }
+  constructor(
+    private readonly telematicsService: TelematicsService,
+    @Optional() private readonly telemetryStorage?: TelemetryStorageService,
+  ) { }
 
   @Post('devices')
   async registerDevice(
     @Req() req: AuthenticatedRequest,
     @Body() dto: RegisterDeviceDto,
   ): Promise<TelematicsDevice> {
-    return this.telematicsService.registerDevice(req.tenantId, dto);
+    if (req.user?.role !== UserRole.PLATFORM_ADMIN) {
+      throw new ForbiddenException(
+        "L'attribution d'un boîtier GPS à une organisation est strictement réservée à l'administrateur SaaS.",
+      );
+    }
+    return this.telematicsService.registerDevice(req.tenantId, dto, req.user?.email);
+  }
+
+  @Post('sync')
+  async syncFromGateways(@Req() req: AuthenticatedRequest): Promise<TelematicsSyncReport> {
+    if (req.user?.role !== UserRole.PLATFORM_ADMIN) {
+      throw new ForbiddenException(
+        "La synchronisation directe des boîtiers depuis les passerelles est réservée à l'administrateur SaaS.",
+      );
+    }
+    return this.telematicsService.syncFromGateways(req.tenantId);
   }
 
   @Get('devices')
@@ -47,6 +72,7 @@ export class TelematicsController {
       req.tenantId,
       dto.assetId,
       dto.deviceId,
+      req.user?.email,
     );
   }
 
@@ -75,6 +101,53 @@ export class TelematicsController {
   @Get('fleet-live')
   async getFleetLive(@Req() req: AuthenticatedRequest): Promise<FleetLiveAsset[]> {
     return this.telematicsService.getFleetLive(req.tenantId);
+  }
+
+  /**
+   * Flux temps réel SSE multi-boîtiers isolé par tenant (Header Bearer JWT).
+   */
+  @Get('stream')
+  streamLiveTelemetry(
+    @Req() req: AuthenticatedRequest,
+    @Res() res: Response,
+  ): void {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    res.write(': connected\n\n');
+
+    const unsubscribe =
+      this.telemetryStorage?.subscribeTenantTelemetry(req.tenantId, (events) => {
+        try {
+          res.write(`event: telemetry\ndata: ${JSON.stringify(events)}\n\n`);
+        } catch {
+          // client fermé
+        }
+      }) || (() => {});
+
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        // ignore
+      }
+    }, 15000);
+
+    const cleanup = () => {
+      clearInterval(keepAlive);
+      unsubscribe();
+      try {
+        res.end();
+      } catch {
+        // ignore
+      }
+    };
+
+    if (typeof (req as unknown as { on?: (e: string, cb: () => void) => void }).on === 'function') {
+      (req as unknown as { on: (e: string, cb: () => void) => void }).on('close', cleanup);
+    }
   }
 
   @Get('health')

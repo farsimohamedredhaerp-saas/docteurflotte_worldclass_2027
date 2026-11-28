@@ -1,47 +1,78 @@
-import { Controller, Post, Get, Body, Param, Req, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Body, Param, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { QwenOrchestratorService } from './services/qwen-orchestrator.service';
 import { DraftActionManagerService } from './services/draft-action-manager.service';
 import { JwtAuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { UserRole } from '@docteurflotte/contracts';
 
 @Controller('api/v1/copilot')
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class AiOrchestratorController {
   constructor(
     private readonly orchestrator: QwenOrchestratorService,
     private readonly draftManager: DraftActionManagerService,
   ) {}
 
+  private requireActorId(req: AuthenticatedRequest): string {
+    const actor = req?.user?.email || req?.user?.sub;
+    if (!actor) {
+      throw new UnauthorizedException('Identité opérateur authentifiée requise.');
+    }
+    return actor;
+  }
+
   @Post('orchestrate')
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+    UserRole.OPERATOR,
+  )
   async handleCommand(
-    @Body() body: { prompt: string; operator_id?: string },
+    @Body() body: { prompt: string },
     @Req() req: AuthenticatedRequest,
   ) {
-    const operatorId = body.operator_id || req?.user?.email || 'operator@docteurflotte.dz';
-    return this.orchestrator.processOperatorPrompt(body.prompt, operatorId);
+    const operatorId = this.requireActorId(req);
+    return this.orchestrator.processOperatorPrompt(body.prompt, operatorId, req.tenantId);
   }
 
   @Post('commit/:draftId')
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+  )
   async commitPendingAction(
     @Param('draftId') draftId: string,
-    @Body() body: { operator_id?: string },
+    @Body() _body: Record<string, unknown>,
     @Req() req: AuthenticatedRequest,
   ) {
-    const operatorId = body.operator_id || req?.user?.email || 'operator@docteurflotte.dz';
-    return this.draftManager.commitDraft(draftId, operatorId);
+    const approverId = this.requireActorId(req);
+    return this.draftManager.commitDraft(draftId, approverId, req.tenantId);
   }
 
   @Post('reject/:draftId')
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+  )
   async rejectPendingAction(
     @Param('draftId') draftId: string,
-    @Body() body: { operator_id?: string; reason?: string },
+    @Body() body: { reason?: string },
     @Req() req: AuthenticatedRequest,
   ) {
-    const operatorId = body.operator_id || req?.user?.email || 'operator@docteurflotte.dz';
-    return this.draftManager.rejectDraft(draftId, operatorId, body.reason);
+    const actorId = this.requireActorId(req);
+    return this.draftManager.rejectDraft(draftId, actorId, body.reason, req.tenantId);
   }
 
   @Get('drafts/pending')
-  async getPendingDrafts() {
-    return this.draftManager.getPendingDrafts();
+  async getPendingDrafts(@Req() req: AuthenticatedRequest) {
+    return this.draftManager.getPendingDrafts(req.tenantId);
   }
 }
 

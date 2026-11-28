@@ -51,10 +51,10 @@ export function TopCommandBar({
   onToggleSidebar,
   isCockpitOpen,
   onToggleCockpit,
-  isDemoMode = true,
+  isDemoMode = false,
   onToggleDemoMode,
 }: TopCommandBarProps) {
-  const memory = useSystemMemory(4000);
+  const memory = useSystemMemory(15000);
 
   return (
     <header
@@ -327,8 +327,8 @@ export function TopCommandBar({
 
       {/* Segment Droit : Indicateurs Télémétrie & Contrôles Simulation */}
       <div className="flex items-center gap-1.5 shrink-0 flex-nowrap" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0, flexWrap: 'nowrap' }}>
-        {/* Scénarios de Test Live (Simulation Interactive) */}
-        {selectedVehicleId && (
+        {/* Scénarios de Test Live (MODE DÉMO UNIQUEMENT — jamais en production réelle) */}
+        {isDemoMode && selectedVehicleId && (
           <div
             style={{
               display: 'flex',
@@ -391,37 +391,39 @@ export function TopCommandBar({
           </div>
         )}
 
-        {/* Bouton Pause / Reprise Simulation */}
-        <button
-          onClick={onTogglePlayPause}
-          className="h-7 px-2 rounded-sm border text-[10px] font-mono flex items-center gap-1 transition-colors cursor-pointer shrink-0"
-          style={{
-            backgroundColor: isPlaying
-              ? 'var(--df-cockpit-card-bg)'
-              : 'var(--df-status-ok-bg)',
-            border: isPlaying
-              ? '1px solid var(--df-cockpit-border-strong)'
-              : '1px solid var(--df-status-ok-border)',
-            color: isPlaying
-              ? 'var(--df-cockpit-text-title)'
-              : 'var(--df-status-ok-text)',
-          }}
-          title={isPlaying ? 'Mettre en pause le flux' : 'Reprendre le flux temps réel'}
-        >
-          {isPlaying ? (
-            <>
-              <IconPause size={11} strokeWidth={2} />
-              <span className="hidden sm:inline">Pause</span>
-            </>
-          ) : (
-            <>
-              <IconPlay size={11} strokeWidth={2} />
-              <span className="hidden sm:inline">Play</span>
-            </>
-          )}
-        </button>
+        {/* Bouton Pause / Reprise Simulation (Démo uniquement) */}
+        {isDemoMode && (
+          <button
+            onClick={onTogglePlayPause}
+            className="h-7 px-2 rounded-sm border text-[10px] font-mono flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+            style={{
+              backgroundColor: isPlaying
+                ? 'var(--df-cockpit-card-bg)'
+                : 'var(--df-status-ok-bg)',
+              border: isPlaying
+                ? '1px solid var(--df-cockpit-border-strong)'
+                : '1px solid var(--df-status-ok-border)',
+              color: isPlaying
+                ? 'var(--df-cockpit-text-title)'
+                : 'var(--df-status-ok-text)',
+            }}
+            title={isPlaying ? 'Mettre en pause le flux' : 'Reprendre le flux temps réel'}
+          >
+            {isPlaying ? (
+              <>
+                <IconPause size={11} strokeWidth={2} />
+                <span className="hidden sm:inline">Pause</span>
+              </>
+            ) : (
+              <>
+                <IconPlay size={11} strokeWidth={2} />
+                <span className="hidden sm:inline">Play</span>
+              </>
+            )}
+          </button>
+        )}
 
-        {/* Badge Télémétrique WebSocket Latence & Débit */}
+        {/* Badge Flux Temps Réel (SSE en mode réel / WS simulé en mode démo) */}
         <div
           className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-sm text-[10px] font-mono shrink-0 whitespace-nowrap"
           style={{
@@ -443,7 +445,13 @@ export function TopCommandBar({
             />
           </span>
           <span className="tabular-nums">
-            WS: <strong style={{ color: 'var(--df-status-ok)' }}>{stats.wsLatencyMs}ms</strong>
+            {isDemoMode ? (
+              <>WS: <strong style={{ color: 'var(--df-status-ok)' }}>{stats.wsLatencyMs}ms</strong></>
+            ) : stats.wsLatencyMs > 0 ? (
+              <>SSE: <strong style={{ color: 'var(--df-status-ok)' }}>{stats.wsLatencyMs}ms</strong></>
+            ) : (
+              <>SSE: <strong style={{ color: 'var(--df-cockpit-text-muted)' }}>SYNCHRO</strong></>
+            )}
           </span>
         </div>
 

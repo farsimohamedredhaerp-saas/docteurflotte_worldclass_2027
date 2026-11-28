@@ -13,7 +13,10 @@ describe('EngineRulesConfigService — Matrice de Paramétrage Déterministe Zé
   beforeEach(async () => {
     mockDb = {
       query: jest.fn(),
-      withTenantContext: jest.fn(),
+      withTenantContext: jest.fn(
+        async (_tenantId: string, fn: (client: { query: jest.Mock }) => Promise<unknown>) =>
+          fn({ query: mockDb.query }),
+      ),
     };
 
     const module: TestingModule = await Test.createTestingModule({

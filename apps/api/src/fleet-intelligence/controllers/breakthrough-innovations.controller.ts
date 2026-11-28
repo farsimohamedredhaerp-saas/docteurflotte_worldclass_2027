@@ -1,4 +1,7 @@
-import { Controller, Post, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Body, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../../auth/auth.guard';
+import { Roles } from '../../auth/roles.decorator';
+import { RolesGuard } from '../../auth/roles.guard';
 import {
   BreakthroughInnovationsService,
   ComprehensiveBreakthroughAuditResult,
@@ -14,9 +17,19 @@ import {
   BrakeEnergyPartitioningResult,
   CrankingCompressionInput,
   CrankingCompressionResult,
+  UserRole,
 } from '@docteurflotte/contracts';
 
 @Controller('api/v1/fleet-intelligence/breakthrough')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(
+  UserRole.PLATFORM_ADMIN,
+  UserRole.TENANT_ADMIN,
+  UserRole.FLEET_MANAGER,
+  UserRole.MAINTENANCE_SUPERVISOR,
+  UserRole.TECHNICIAN,
+  UserRole.FINANCIAL_CONTROLLER,
+)
 export class BreakthroughInnovationsController {
   constructor(private readonly service: BreakthroughInnovationsService) {}
 

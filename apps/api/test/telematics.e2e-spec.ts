@@ -4,17 +4,22 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 const request = require('supertest');
 import { AppModule } from '../src/app.module';
 import { DatabaseService } from '../src/database/database.service';
+import { TokenService } from '../src/auth/token.service';
 import {
   ActivityPack,
   AssetCategory,
   AssetStatus,
+  BindingApprovalStatus,
   MeterType,
+  UserRole,
 } from '@docteurflotte/contracts';
 
 describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
   jest.setTimeout(45000);
   let app: INestApplication;
   let databaseService: DatabaseService;
+  let platformAdminToken: string;
+  let deviceUniqueId: string;
 
   let tenantAId: string;
   let tokenA: string;
@@ -27,6 +32,7 @@ describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
 
   beforeAll(async () => {
     const timestamp = Date.now();
+    deviceUniqueId = `864200${String(timestamp).slice(-9)}`;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -37,6 +43,7 @@ describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
     await app.init();
 
     databaseService = app.get<DatabaseService>(DatabaseService);
+    const tokenService = app.get<TokenService>(TokenService);
 
     // 1. Tenant A (Flotte Logistique Est)
     const resA = await request(app.getHttpServer())
@@ -85,6 +92,13 @@ describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
 
     expect(assetRes.status).toBe(201);
     assetAId = assetRes.body.id;
+
+    platformAdminToken = tokenService.sign({
+      sub: '00000000-0000-0000-0000-000000000001',
+      tenantId: tenantAId,
+      email: 'superadmin@docteurflotte.dz',
+      role: UserRole.PLATFORM_ADMIN,
+    });
   });
 
   afterAll(async () => {
@@ -93,22 +107,36 @@ describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
     }
   });
 
-  it('1. Tenant A enregistre un terminal GPS Traccar', async () => {
-    const res = await request(app.getHttpServer())
+  it('1. Admin SaaS attribue exclusivement le boîtier GPS à Tenant A (Tenant A bloqué en 403)', async () => {
+    // Un Tenant ne peut jamais s'auto-attribuer un boîtier matériel
+    await request(app.getHttpServer())
       .post('/telematics/devices')
       .set('Authorization', `Bearer ${tokenA}`)
       .send({
-        uniqueId: '864200050011223',
+        uniqueId: deviceUniqueId,
         name: 'Boîtier GPS Renault T480',
         model: 'Teltonika FMB920',
+      })
+      .expect(403);
+
+    const res = await request(app.getHttpServer())
+      .post('/admin/telematics/devices/assign')
+      .set('Authorization', `Bearer ${platformAdminToken}`)
+      .send({
+        tenantId: tenantAId,
+        uniqueId: deviceUniqueId,
+        name: 'Boîtier GPS Renault T480',
+        model: 'Teltonika FMB920',
+        syncToGateways: false,
       });
 
-    expect(res.status).toBe(201);
-    expect(res.body.uniqueId).toBe('864200050011223');
+    expect(res.status).toBe(200);
+    expect(res.body.uniqueId).toBe(deviceUniqueId);
+    expect(res.body.tenantId).toBe(tenantAId);
     deviceAId = res.body.id;
   });
 
-  it('2. Tenant A appaire le boîtier GPS à son actif opérationnel', async () => {
+  it('2. Tenant A demande l appairage au véhicule et Admin SaaS le valide réglementairement', async () => {
     const res = await request(app.getHttpServer())
       .post('/telematics/bindings')
       .set('Authorization', `Bearer ${tokenA}`)
@@ -118,10 +146,21 @@ describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
       });
 
     expect(res.status).toBe(201);
-    expect(res.body.isActive).toBe(true);
+    expect(res.body.isActive).toBe(false);
+    expect(res.body.approvalStatus).toBe(BindingApprovalStatus.PENDING_ADMIN_APPROVAL);
     expect(res.body.assetId).toBe(assetAId);
     expect(res.body.deviceId).toBe(deviceAId);
     bindingAId = res.body.id;
+
+    // Validation réglementaire DZ par l'Admin SaaS
+    const reviewRes = await request(app.getHttpServer())
+      .post(`/admin/telematics/bindings/${bindingAId}/review`)
+      .set('Authorization', `Bearer ${platformAdminToken}`)
+      .send({ decision: 'APPROVE' });
+
+    expect(reviewRes.status).toBe(200);
+    expect(reviewRes.body.isActive).toBe(true);
+    expect(reviewRes.body.approvalStatus).toBe(BindingApprovalStatus.APPROVED);
   });
 
   it('3. Ingestion de position normale avec mise à jour du compteur kilométrique', async () => {
@@ -130,7 +169,7 @@ describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
       .set('Authorization', `Bearer ${tokenA}`)
       .send({
         traccarPositionId: 'POS-DZ-001',
-        uniqueId: '864200050011223',
+        uniqueId: deviceUniqueId,
         latitude: 36.7538,
         longitude: 3.0588,
         speed: 78.5,
@@ -151,7 +190,7 @@ describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
       .set('Authorization', `Bearer ${tokenA}`)
       .send({
         traccarPositionId: 'POS-DZ-001',
-        uniqueId: '864200050011223',
+        uniqueId: deviceUniqueId,
         latitude: 36.7538,
         longitude: 3.0588,
         speed: 78.5,
@@ -170,7 +209,7 @@ describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
       .set('Authorization', `Bearer ${tokenA}`)
       .send({
         traccarPositionId: 'POS-DZ-002',
-        uniqueId: '864200050011223',
+        uniqueId: deviceUniqueId,
         latitude: 36.7545,
         longitude: 3.0612,
         speed: 82.0,
@@ -213,7 +252,7 @@ describe('Telematics Traccar & Fleet Live Isolation (e2e)', () => {
 
     const assetLive = res.body.find((a: any) => a.assetId === assetAId);
     expect(assetLive).toBeDefined();
-    expect(assetLive.deviceUniqueId).toBe('864200050011223');
+    expect(assetLive.deviceUniqueId).toBe(deviceUniqueId);
     expect(assetLive.latitude).toBeCloseTo(36.7545, 3);
     expect(assetLive.longitude).toBeCloseTo(3.0612, 3);
     expect(assetLive.speed).toBe(82.0);

@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import {
   TrafficFine,
   RecordTrafficFineDto,
@@ -45,109 +45,111 @@ export class TrafficFineService {
       throw new BadRequestException('La date limite de paiement est obligatoire.');
     }
 
-    // 1. Vérification Asset Racine
-    const assetRes = await this.db.query(
-      `SELECT id, code, name, tenant_id FROM assets WHERE id = $1`,
-      [dto.assetId],
-    );
-    if (assetRes.rows.length === 0) {
-      throw new NotFoundException(`Actif introuvable: ${dto.assetId}`);
-    }
-    const asset = assetRes.rows[0];
-    if (asset.tenant_id !== tenantId) {
-      throw new BadRequestException("Violation d'étanchéité multi-tenant : actif non autorisé.");
-    }
-
-    // 2. Résolution / Imputation automatique du chauffeur à l'instant t
-    let attributedDriverId: string | null = dto.attributedDriverId || null;
-    let attributedDriverName: string | null = null;
-    let attributionSource: 'TELEMATICS_GPS_TIMESTAMP' | 'MISSION_ORDER' | 'MANUAL_DISPATCH' =
-      dto.attributionSource || 'MANUAL_DISPATCH';
-
-    if (attributedDriverId) {
-      // Chauffeur spécifié manuellement : résolution du nom
-      const userRes = await this.db.query(
-        `SELECT id, first_name, last_name FROM users WHERE id = $1 AND tenant_id = $2`,
-        [attributedDriverId, tenantId],
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      // 1. Vérification Asset Racine
+      const assetRes = await client.query(
+        `SELECT id, code, name, tenant_id FROM assets WHERE id = $1`,
+        [dto.assetId],
       );
-      if (userRes.rows.length > 0) {
-        attributedDriverName = `${userRes.rows[0].first_name} ${userRes.rows[0].last_name}`.trim();
+      if (assetRes.rows.length === 0) {
+        throw new NotFoundException(`Actif introuvable: ${dto.assetId}`);
       }
-    } else {
-      // Auto-attribution à l'instant t via Lettres de Voiture / Ordres de Mission
-      const missionRes = await this.db.query(
-        `SELECT driver_id, driver_name 
-         FROM logistics_consignment_notes 
-         WHERE tenant_id = $1 
-           AND asset_id = $2 
-           AND departure_date <= $3 
-           AND (estimated_arrival_date >= $3 OR status IN ('IN_TRANSIT', 'DISPATCHED'))
-           AND driver_id IS NOT NULL
-         ORDER BY departure_date DESC 
-         LIMIT 1`,
-        [tenantId, dto.assetId, dto.infractionDate],
-      );
+      const asset = assetRes.rows[0];
+      if (asset.tenant_id !== tenantId) {
+        throw new BadRequestException("Violation d'étanchéité multi-tenant : actif non autorisé.");
+      }
 
-      if (missionRes.rows.length > 0 && missionRes.rows[0].driver_id) {
-        attributedDriverId = missionRes.rows[0].driver_id;
-        attributedDriverName = missionRes.rows[0].driver_name;
-        attributionSource = 'MISSION_ORDER';
+      // 2. Résolution / Imputation automatique du chauffeur à l'instant t
+      let attributedDriverId: string | null = dto.attributedDriverId || null;
+      let attributedDriverName: string | null = null;
+      let attributionSource: 'TELEMATICS_GPS_TIMESTAMP' | 'MISSION_ORDER' | 'MANUAL_DISPATCH' =
+        dto.attributionSource || 'MANUAL_DISPATCH';
+
+      if (attributedDriverId) {
+        // Chauffeur spécifié manuellement : résolution du nom
+        const userRes = await client.query(
+          `SELECT id, first_name, last_name FROM users WHERE id = $1 AND tenant_id = $2`,
+          [attributedDriverId, tenantId],
+        );
+        if (userRes.rows.length > 0) {
+          attributedDriverName = `${userRes.rows[0].first_name} ${userRes.rows[0].last_name}`.trim();
+        }
       } else {
-        // Recherche dans les affectations de chantiers
-        const siteAssignRes = await this.db.query(
-          `SELECT assigned_by 
-           FROM asset_site_assignments 
+        // Auto-attribution à l'instant t via Lettres de Voiture / Ordres de Mission
+        const missionRes = await client.query(
+          `SELECT driver_id, driver_name 
+           FROM logistics_consignment_notes 
            WHERE tenant_id = $1 
              AND asset_id = $2 
-             AND assignment_start <= $3 
-             AND (assignment_end IS NULL OR assignment_end >= $3)
+             AND departure_date <= $3 
+             AND (estimated_arrival_date >= $3 OR status IN ('IN_TRANSIT', 'DISPATCHED'))
+             AND driver_id IS NOT NULL
+           ORDER BY departure_date DESC 
            LIMIT 1`,
           [tenantId, dto.assetId, dto.infractionDate],
         );
 
-        if (siteAssignRes.rows.length > 0 && siteAssignRes.rows[0].assigned_by) {
-          attributedDriverId = siteAssignRes.rows[0].assigned_by;
-          const uRes = await this.db.query(
-            `SELECT first_name, last_name FROM users WHERE id = $1 AND tenant_id = $2`,
-            [attributedDriverId, tenantId],
-          );
-          if (uRes.rows.length > 0) {
-            attributedDriverName = `${uRes.rows[0].first_name} ${uRes.rows[0].last_name}`.trim();
-          }
+        if (missionRes.rows.length > 0 && missionRes.rows[0].driver_id) {
+          attributedDriverId = missionRes.rows[0].driver_id;
+          attributedDriverName = missionRes.rows[0].driver_name;
           attributionSource = 'MISSION_ORDER';
+        } else {
+          // Recherche dans les affectations de chantiers
+          const siteAssignRes = await client.query(
+            `SELECT assigned_by 
+             FROM asset_site_assignments 
+             WHERE tenant_id = $1 
+               AND asset_id = $2 
+               AND assignment_start <= $3 
+               AND (assignment_end IS NULL OR assignment_end >= $3)
+             LIMIT 1`,
+            [tenantId, dto.assetId, dto.infractionDate],
+          );
+
+          if (siteAssignRes.rows.length > 0 && siteAssignRes.rows[0].assigned_by) {
+            attributedDriverId = siteAssignRes.rows[0].assigned_by;
+            const uRes = await client.query(
+              `SELECT first_name, last_name FROM users WHERE id = $1 AND tenant_id = $2`,
+              [attributedDriverId, tenantId],
+            );
+            if (uRes.rows.length > 0) {
+              attributedDriverName = `${uRes.rows[0].first_name} ${uRes.rows[0].last_name}`.trim();
+            }
+            attributionSource = 'MISSION_ORDER';
+          }
         }
       }
-    }
 
-    // 3. Insertion de l'amende
-    const insertSql = `
-      INSERT INTO asset_traffic_fines (
-        tenant_id, fine_notice_number, asset_id, infraction_date,
-        wilaya_code, location_highway_code, infraction_nature,
-        amount_dzd, due_date, is_paid, attributed_driver_id,
-        attributed_driver_name, attribution_source, is_contested
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, $10, $11, $12, FALSE)
-      RETURNING *
-    `;
-    const params = [
-      tenantId,
-      dto.fineNoticeNumber,
-      dto.assetId,
-      dto.infractionDate,
-      dto.wilayaCode,
-      dto.locationHighwayCode || null,
-      dto.infractionNature,
-      dto.amountDzd,
-      dto.dueDate,
-      attributedDriverId,
-      attributedDriverName,
-      attributionSource,
-    ];
+      // 3. Insertion de l'amende
+      const insertSql = `
+        INSERT INTO asset_traffic_fines (
+          tenant_id, fine_notice_number, asset_id, infraction_date,
+          wilaya_code, location_highway_code, infraction_nature,
+          amount_dzd, due_date, is_paid, attributed_driver_id,
+          attributed_driver_name, attribution_source, is_contested
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, $10, $11, $12, FALSE)
+        RETURNING *
+      `;
+      const params = [
+        tenantId,
+        dto.fineNoticeNumber,
+        dto.assetId,
+        dto.infractionDate,
+        dto.wilayaCode,
+        dto.locationHighwayCode || null,
+        dto.infractionNature,
+        dto.amountDzd,
+        dto.dueDate,
+        attributedDriverId,
+        attributedDriverName,
+        attributionSource,
+      ];
 
-    const res = await this.db.query<FineRow>(insertSql, params);
-    const row = res.rows[0];
-    row.asset_code = asset.code;
-    return this.mapRow(row);
+      const res = await client.query<FineRow>(insertSql, params);
+      const row = res.rows[0];
+      row.asset_code = asset.code;
+      return this.mapRow(row);
+    });
   }
 
   async listFines(
@@ -177,7 +179,9 @@ export class TrafficFineService {
     }
 
     sql += ` ORDER BY f.infraction_date DESC`;
-    const res = await this.db.query<FineRow>(sql, queryParams);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<FineRow>(sql, queryParams),
+    );
     return res.rows.map((r) => this.mapRow(r));
   }
 
@@ -188,7 +192,9 @@ export class TrafficFineService {
       JOIN assets a ON a.id = f.asset_id
       WHERE f.tenant_id = $1 AND f.id = $2
     `;
-    const res = await this.db.query<FineRow>(sql, [tenantId, id]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<FineRow>(sql, [tenantId, id]),
+    );
     if (res.rows.length === 0) {
       throw new NotFoundException(`Procès-verbal introuvable: ${id}`);
     }
@@ -202,7 +208,9 @@ export class TrafficFineService {
       WHERE tenant_id = $1 AND id = $2
       RETURNING *
     `;
-    const res = await this.db.query<FineRow>(sql, [tenantId, id]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<FineRow>(sql, [tenantId, id]),
+    );
     if (res.rows.length === 0) {
       throw new NotFoundException(`Procès-verbal introuvable: ${id}`);
     }
@@ -219,7 +227,9 @@ export class TrafficFineService {
       WHERE tenant_id = $2 AND id = $3
       RETURNING *
     `;
-    const res = await this.db.query<FineRow>(sql, [reason.trim(), tenantId, id]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<FineRow>(sql, [reason.trim(), tenantId, id]),
+    );
     if (res.rows.length === 0) {
       throw new NotFoundException(`Procès-verbal introuvable: ${id}`);
     }

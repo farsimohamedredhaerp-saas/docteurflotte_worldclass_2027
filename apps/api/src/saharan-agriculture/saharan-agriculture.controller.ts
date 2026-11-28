@@ -6,7 +6,12 @@ import {
   Param,
   Query,
   Req,
+  UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthenticatedRequest, JwtAuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { FarmPropertiesService } from './services/farm-properties.service';
 import { IrrigationPivotsService } from './services/irrigation-pivots.service';
 import { HarvestCampaignsService } from './services/harvest-campaigns.service';
@@ -19,9 +24,11 @@ import {
   RecordIrrigationTelemetryDto,
   HarvestCampaignLog,
   RecordHarvestCampaignDto,
+  UserRole,
 } from '@docteurflotte/contracts';
 
 @Controller('api/v1/agriculture')
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class SaharanAgricultureController {
   constructor(
     private readonly farmService: FarmPropertiesService,
@@ -29,83 +36,84 @@ export class SaharanAgricultureController {
     private readonly harvestService: HarvestCampaignsService,
   ) {}
 
+  private requireTenantId(req: AuthenticatedRequest): string {
+    const tenantId = req?.tenantId || req?.user?.tenantId;
+    if (!tenantId) {
+      throw new UnauthorizedException('Contexte tenant authentifié requis.');
+    }
+    return tenantId;
+  }
+
   // 1. Domaines & Exploitations Agricoles
   @Get('farms')
-  async listFarms(@Req() req: any, @Query('tenantId') queryTenantId?: string): Promise<FarmProperty[]> {
-    const tenantId = req.user?.tenantId || queryTenantId || 'demo-tenant-id';
-    return this.farmService.listFarms(tenantId);
+  async listFarms(@Req() req: AuthenticatedRequest): Promise<FarmProperty[]> {
+    return this.farmService.listFarms(this.requireTenantId(req));
   }
 
   @Post('farms')
-  async createFarm(@Body() dto: CreateFarmPropertyDto, @Req() req: any): Promise<FarmProperty> {
-    const tenantId = req.user?.tenantId || 'demo-tenant-id';
-    return this.farmService.createFarm(tenantId, dto);
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER)
+  async createFarm(@Body() dto: CreateFarmPropertyDto, @Req() req: AuthenticatedRequest): Promise<FarmProperty> {
+    return this.farmService.createFarm(this.requireTenantId(req), dto);
   }
 
   @Get('farms/:id')
-  async getFarm(@Param('id') id: string, @Req() req: any): Promise<FarmProperty> {
-    const tenantId = req.user?.tenantId || 'demo-tenant-id';
-    return this.farmService.getFarm(tenantId, id);
+  async getFarm(@Param('id') id: string, @Req() req: AuthenticatedRequest): Promise<FarmProperty> {
+    return this.farmService.getFarm(this.requireTenantId(req), id);
   }
 
   // 2. Pivots d'Irrigation & Forages Albien
   @Get('pivots')
   async listPivots(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query('farmId') farmId?: string,
-    @Query('tenantId') queryTenantId?: string,
   ): Promise<IrrigationPivot[]> {
-    const tenantId = req.user?.tenantId || queryTenantId || 'demo-tenant-id';
-    return this.pivotService.listPivots(tenantId, farmId);
+    return this.pivotService.listPivots(this.requireTenantId(req), farmId);
   }
 
   @Post('pivots')
-  async createPivot(@Body() dto: CreateIrrigationPivotDto, @Req() req: any): Promise<IrrigationPivot> {
-    const tenantId = req.user?.tenantId || 'demo-tenant-id';
-    return this.pivotService.createPivot(tenantId, dto);
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR)
+  async createPivot(@Body() dto: CreateIrrigationPivotDto, @Req() req: AuthenticatedRequest): Promise<IrrigationPivot> {
+    return this.pivotService.createPivot(this.requireTenantId(req), dto);
   }
 
   @Post('pivots/telemetry')
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR, UserRole.TECHNICIAN, UserRole.OPERATOR)
   async recordTelemetry(
     @Body() dto: RecordIrrigationTelemetryDto,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ): Promise<IrrigationTelemetryLog> {
-    const tenantId = req.user?.tenantId || 'demo-tenant-id';
-    return this.pivotService.recordTelemetry(tenantId, dto);
+    return this.pivotService.recordTelemetry(this.requireTenantId(req), dto);
   }
 
   @Get('pivots/:id/telemetry')
   async listTelemetry(
     @Param('id') id: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query('limit') limit?: string,
   ): Promise<IrrigationTelemetryLog[]> {
-    const tenantId = req.user?.tenantId || 'demo-tenant-id';
-    return this.pivotService.listTelemetry(tenantId, id, limit ? Number(limit) : 50);
+    return this.pivotService.listTelemetry(this.requireTenantId(req), id, limit ? Number(limit) : 50);
   }
 
   // 3. Campagnes Moisson-Battage
   @Get('harvest')
   async listHarvestLogs(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query('farmId') farmId?: string,
     @Query('year') year?: string,
-    @Query('tenantId') queryTenantId?: string,
   ): Promise<HarvestCampaignLog[]> {
-    const tenantId = req.user?.tenantId || queryTenantId || 'demo-tenant-id';
-    return this.harvestService.listHarvestLogs(tenantId, {
+    return this.harvestService.listHarvestLogs(this.requireTenantId(req), {
       farmId,
       year: year ? Number(year) : undefined,
     });
   }
 
   @Post('harvest')
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.OPERATOR)
   async recordHarvest(
     @Body() dto: RecordHarvestCampaignDto,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ): Promise<HarvestCampaignLog> {
-    const tenantId = req.user?.tenantId || 'demo-tenant-id';
-    return this.harvestService.recordHarvest(tenantId, dto);
+    return this.harvestService.recordHarvest(this.requireTenantId(req), dto);
   }
 }
 

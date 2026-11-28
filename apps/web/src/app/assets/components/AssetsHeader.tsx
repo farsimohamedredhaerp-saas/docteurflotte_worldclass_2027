@@ -10,6 +10,7 @@ import {
   IconWrench,
   IconShieldCheck,
   IconActivity,
+  IconRadio,
 } from '@/components/navigation/TechIcons';
 
 export interface AssetsHeaderProps {
@@ -55,6 +56,13 @@ export const AssetsHeader: React.FC<AssetsHeaderProps> = ({
               <IconPlus size={14} />
               <span>Enregistrer un Actif</span>
             </Button>
+            <Link
+              href="/telematics"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold border border-emerald-200 dark:border-emerald-800/80 transition-colors"
+            >
+              <IconRadio size={13} className="text-emerald-600 dark:text-emerald-400" />
+              <span>Boîtiers GPS &amp; Appairage IMEI</span>
+            </Link>
             <Link
               href="/oem-scraper"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700/80 transition-colors"

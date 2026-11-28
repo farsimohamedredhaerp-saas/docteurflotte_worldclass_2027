@@ -27,12 +27,12 @@ export interface FleetUnitRecord {
   category: 'HEAVY_TRUCK' | 'CONSTRUCTION_BTP' | 'LIGHT_COMMERCIAL';
   categoryLabel: string;
   status: VehicleOperationalStatus;
-  speedKmh: number;
-  engineRpm: number;
+  speedKmh?: number | null;
+  engineRpm?: number | null;
   engineHours: number;
   odometerKm: number;
-  fuelLevelPercent: number;
-  fuelLiters: number;
+  fuelLevelPercent?: number | null;
+  fuelLiters?: number | null;
   adBluePercent?: number;
   vhiHealthScore: number; // 0-100 Vehicle Health Index
   vhiStatus?: string;
@@ -119,7 +119,7 @@ export function FleetHighDensityTable({
     setSelectedIds(next);
   };
 
-  const renderStatusDotAndBadge = (status: VehicleOperationalStatus, speedKmh: number) => {
+  const renderStatusDotAndBadge = (status: VehicleOperationalStatus, speedKmh?: number | null) => {
     switch (status) {
       case 'MOTION':
         return (
@@ -127,7 +127,7 @@ export function FleetHighDensityTable({
             <span className="relative flex h-1.5 w-1.5">
               <span className="df-point-nominal relative inline-flex rounded-full h-1.5 w-1.5 bg-[var(--df-status-ok)]" />
             </span>
-            <span>EN ROUTE ({speedKmh} km/h)</span>
+            <span>EN ROUTE{speedKmh != null && speedKmh > 0 ? ` (${speedKmh} km/h)` : ''}</span>
           </div>
         );
       case 'IDLE_WARNING':
@@ -210,7 +210,14 @@ export function FleetHighDensityTable({
     );
   };
 
-  const renderFuelGauge = (percent: number, liters: number) => {
+  const renderFuelGauge = (percent?: number | null, liters?: number | null) => {
+    if (percent == null || liters == null) {
+      return (
+        <span className="text-[11px] font-mono text-[var(--df-text-muted)] tracking-tight">
+          —
+        </span>
+      );
+    }
     const isLow = percent < 25;
     const barColor = isLow
       ? 'var(--df-status-danger)'
@@ -227,7 +234,7 @@ export function FleetHighDensityTable({
         <div className="w-full h-1.5 bg-[var(--df-bg-surface-3)] rounded-full overflow-hidden">
           <div
             className="h-full rounded-full transition-all duration-[var(--df-dur-slow,320ms)] ease-[var(--df-ease-out-quint)]"
-            style={{ width: `${Math.min(100, percent)}%`, backgroundColor: barColor }}
+            style={{ width: `${Math.min(100, Math.max(0, percent))}%`, backgroundColor: barColor }}
           />
         </div>
       </div>

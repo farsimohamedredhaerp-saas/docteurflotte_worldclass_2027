@@ -8,6 +8,8 @@ import { RegulatoryMissionOrderService } from './services/regulatory-mission-ord
 import { DispatchDecisionController } from './controllers/dispatch-decision.controller';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
 import { DatabaseService } from '../database/database.service';
+import { JwtAuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import {
   DVIRInspectionType,
   DVIRItemStatus,
@@ -36,8 +38,85 @@ describe('DVIR Mobile & Workshop Reconciliation E2E Tests (Axe B)', () => {
   const BACKUP_ASSET_ID = 'ast-renault-k480-backup';
 
   beforeEach(async () => {
+    const dvirRows: Record<string, any>[] = [];
+    const fallbackQuery = jest.fn();
+
     mockClient = {
-      query: jest.fn(),
+      query: Object.assign(
+        jest.fn(async (sql: string, params: any[] = []) => {
+          if (sql.includes('FROM dvir_reports')) {
+            if (sql.includes('submitted_at = $3::timestamptz')) {
+              return {
+                rows: dvirRows.filter(
+                  (r) =>
+                    r.tenant_id === params[0] &&
+                    r.asset_id === params[1] &&
+                    r.submitted_at === params[2],
+                ),
+              };
+            }
+            if (sql.includes('SELECT has_critical_failures')) {
+              const matched = dvirRows
+                .filter((r) => r.tenant_id === params[0] && r.asset_id === params[1])
+                .sort((a, b) => Date.parse(b.submitted_at) - Date.parse(a.submitted_at));
+              return { rows: matched.slice(0, 1) };
+            }
+            if (sql.includes('AND asset_id = $2')) {
+              const matched = dvirRows
+                .filter((r) => r.tenant_id === params[0] && r.asset_id === params[1])
+                .sort((a, b) => Date.parse(b.submitted_at) - Date.parse(a.submitted_at));
+              return { rows: matched };
+            }
+            return { rows: dvirRows.filter((r) => r.tenant_id === params[0]) };
+          }
+          if (sql.includes('INSERT INTO dvir_reports')) {
+            const row = {
+              id: params[0],
+              tenant_id: params[1],
+              asset_id: params[2],
+              asset_code: params[3],
+              asset_name: params[4],
+              driver_id: params[5],
+              driver_name: params[6],
+              inspection_type: params[7],
+              is_compliant: params[8],
+              has_critical_failures: params[9],
+              odometer_km: params[10],
+              items: JSON.parse(params[11]),
+              signature_data_url: params[12],
+              generated_work_order_id: params[13],
+              submitted_at: params[14],
+            };
+            dvirRows.unshift(row);
+            return { rows: [row] };
+          }
+          if (sql.includes('UPDATE dvir_reports')) {
+            const updated: Record<string, any>[] = [];
+            for (const r of dvirRows) {
+              if (
+                r.tenant_id === params[3] &&
+                r.asset_id === params[4] &&
+                r.has_critical_failures === true
+              ) {
+                r.has_critical_failures = false;
+                r.is_compliant = true;
+                r.resolved_at = params[0];
+                r.resolved_by_work_order_id = params[1] || r.generated_work_order_id;
+                r.resolution_notes = params[2];
+                updated.push(r);
+              }
+            }
+            return { rowCount: updated.length, rows: updated };
+          }
+          return fallbackQuery(sql, params);
+        }),
+        {
+          mockResolvedValueOnce: (...args: Parameters<jest.Mock['mockResolvedValueOnce']>) => {
+            fallbackQuery.mockResolvedValueOnce(...args);
+            return mockClient.query;
+          },
+        },
+      ),
     };
 
     mockDatabaseService = {
@@ -58,7 +137,12 @@ describe('DVIR Mobile & Workshop Reconciliation E2E Tests (Axe B)', () => {
           useValue: mockDatabaseService,
         },
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     dvirService = module.get<DvirService>(DvirService);
     dvirController = module.get<DvirController>(DvirController);
@@ -164,13 +248,13 @@ describe('DVIR Mobile & Workshop Reconciliation E2E Tests (Axe B)', () => {
         submittedAt: '2026-11-01T08:00:00.000Z',
       };
 
-      const report = dvirService.submitReport(dvirSubmission, TENANT_ID);
+      const report = await dvirService.submitReport(dvirSubmission, TENANT_ID);
       expect(report.hasCriticalFailures).toBe(true);
       expect(report.isCompliant).toBe(false);
       expect(report.generatedWorkOrderId).toBeDefined();
 
       const generatedWoId = report.generatedWorkOrderId!;
-      expect(dvirService.hasActiveCriticalDvirBlock(PRIMARY_ASSET_ID, TENANT_ID)).toBe(true);
+      expect(await dvirService.hasActiveCriticalDvirBlock(PRIMARY_ASSET_ID, TENANT_ID)).toBe(true);
 
       // 2. Tentative de dispatching : le véhicule principal est bloqué par DVIR, substitution TOPSIS
       const candidatePrimary = createVehicleState(PRIMARY_ASSET_ID, true);
@@ -246,9 +330,9 @@ describe('DVIR Mobile & Workshop Reconciliation E2E Tests (Axe B)', () => {
       expect(completedWo.totalCost).toBe(23500);
 
       // 4. Vérification de la levée automatique de consignation DVIR
-      expect(dvirService.hasActiveCriticalDvirBlock(PRIMARY_ASSET_ID, TENANT_ID)).toBe(false);
+      expect(await dvirService.hasActiveCriticalDvirBlock(PRIMARY_ASSET_ID, TENANT_ID)).toBe(false);
 
-      const assetReports = dvirService.getReportsByAsset(PRIMARY_ASSET_ID, TENANT_ID);
+      const assetReports = await dvirService.getReportsByAsset(PRIMARY_ASSET_ID, TENANT_ID);
       expect(assetReports[0].hasCriticalFailures).toBe(false);
       expect(assetReports[0].isCompliant).toBe(true);
       expect(assetReports[0].resolvedAt).toBeDefined();
@@ -273,7 +357,7 @@ describe('DVIR Mobile & Workshop Reconciliation E2E Tests (Axe B)', () => {
       const SHARED_CODE_ASSET = 'ast-shared-code-01';
 
       // Tenant A et Tenant B enregistrent un blocage DVIR
-      dvirService.submitReport(
+      await dvirService.submitReport(
         {
           assetId: SHARED_CODE_ASSET,
           driverId: 'drv-a',
@@ -285,7 +369,7 @@ describe('DVIR Mobile & Workshop Reconciliation E2E Tests (Axe B)', () => {
         TENANT_ID,
       );
 
-      dvirService.submitReport(
+      await dvirService.submitReport(
         {
           assetId: SHARED_CODE_ASSET,
           driverId: 'drv-b',
@@ -297,17 +381,17 @@ describe('DVIR Mobile & Workshop Reconciliation E2E Tests (Axe B)', () => {
         TENANT_B,
       );
 
-      expect(dvirService.hasActiveCriticalDvirBlock(SHARED_CODE_ASSET, TENANT_ID)).toBe(true);
-      expect(dvirService.hasActiveCriticalDvirBlock(SHARED_CODE_ASSET, TENANT_B)).toBe(true);
+      expect(await dvirService.hasActiveCriticalDvirBlock(SHARED_CODE_ASSET, TENANT_ID)).toBe(true);
+      expect(await dvirService.hasActiveCriticalDvirBlock(SHARED_CODE_ASSET, TENANT_B)).toBe(true);
 
       // Levée de consignation effectuée EXCLUSIVEMENT sur Tenant A
-      const resolveResult = dvirService.resolveDvirBlock(SHARED_CODE_ASSET, 'ot-a-99', TENANT_ID);
+      const resolveResult = await dvirService.resolveDvirBlock(SHARED_CODE_ASSET, 'ot-a-99', TENANT_ID);
       expect(resolveResult.resolved).toBe(true);
 
       // Tenant A est déconsigné
-      expect(dvirService.hasActiveCriticalDvirBlock(SHARED_CODE_ASSET, TENANT_ID)).toBe(false);
+      expect(await dvirService.hasActiveCriticalDvirBlock(SHARED_CODE_ASSET, TENANT_ID)).toBe(false);
       // Tenant B RESTE strictement consigné et protégé
-      expect(dvirService.hasActiveCriticalDvirBlock(SHARED_CODE_ASSET, TENANT_B)).toBe(true);
+      expect(await dvirService.hasActiveCriticalDvirBlock(SHARED_CODE_ASSET, TENANT_B)).toBe(true);
     });
   });
 });

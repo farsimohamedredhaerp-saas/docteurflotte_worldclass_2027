@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AuthUser, AuthResponse } from '@docteurflotte/contracts';
+import { AuthUser, AuthResponse, UserRole } from '@docteurflotte/contracts';
 import { AuthClient } from '../../lib/api-auth';
 import { useI18n } from '../../lib/i18n';
 import {
@@ -235,31 +235,56 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
 
           {/* Liens rapides */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', marginBottom: '0.75rem' }}>
-            {user.role === 'PLATFORM_ADMIN' && (
-              <Link
-                href="/admin"
-                onClick={() => setIsOpen(false)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  padding: '0.55rem 0.65rem',
-                  borderRadius: 'var(--df-radius-sm)',
-                  fontSize: '0.8rem',
-                  fontWeight: 700,
-                  color: '#c7d2fe',
-                  background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.25) 0%, rgba(168, 85, 247, 0.25) 100%)',
-                  border: '1px solid rgba(99, 102, 241, 0.4)',
-                  textDecoration: 'none',
-                  marginBottom: '0.2rem',
-                }}
-              >
-                <IconShieldCheck size={14} className="text-amber-400" />
-                <span>{t('navigation.userMenu.superadmin')}</span>
-              </Link>
+            {user.role === UserRole.PLATFORM_ADMIN && (
+              <>
+                <Link
+                  href="/admin"
+                  onClick={() => setIsOpen(false)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    padding: '0.55rem 0.65rem',
+                    borderRadius: 'var(--df-radius-sm)',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    color: '#c7d2fe',
+                    background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.25) 0%, rgba(168, 85, 247, 0.25) 100%)',
+                    border: '1px solid rgba(99, 102, 241, 0.4)',
+                    textDecoration: 'none',
+                    marginBottom: '0.2rem',
+                  }}
+                >
+                  <IconShieldCheck size={14} className="text-amber-400" />
+                  <span>{t('navigation.userMenu.superadmin')}</span>
+                </Link>
+                <Link
+                  href="/admin/ai-observability"
+                  onClick={() => setIsOpen(false)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    padding: '0.5rem 0.65rem',
+                    borderRadius: 'var(--df-radius-sm)',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    color: 'var(--df-accent-blue)',
+                    textDecoration: 'none',
+                    background: 'rgba(99, 102, 241, 0.08)',
+                    border: '1px solid rgba(99, 102, 241, 0.25)',
+                    transition: 'background var(--df-transition-fast)',
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(99, 102, 241, 0.16)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = 'rgba(99, 102, 241, 0.08)')}
+                >
+                  <IconZap size={14} />
+                  <span>{t('navigation.userMenu.aiObservability')}</span>
+                </Link>
+              </>
             )}
             <Link
-              href="/admin/ai-observability"
+              href="/dashboard"
               onClick={() => setIsOpen(false)}
               style={{
                 display: 'flex',
@@ -269,17 +294,16 @@ export function UserMenuDropdown({ user, tenant, onLogout }: UserMenuDropdownPro
                 borderRadius: 'var(--df-radius-sm)',
                 fontSize: '0.8rem',
                 fontWeight: 600,
-                color: 'var(--df-accent-blue)',
+                color: 'var(--df-text-main)',
                 textDecoration: 'none',
-                background: 'rgba(99, 102, 241, 0.08)',
-                border: '1px solid rgba(99, 102, 241, 0.25)',
+                background: 'transparent',
                 transition: 'background var(--df-transition-fast)',
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(99, 102, 241, 0.16)')}
-              onMouseLeave={(e) => (e.currentTarget.style.background = 'rgba(99, 102, 241, 0.08)')}
+              onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--df-bg-surface-2)')}
+              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
             >
-              <IconZap size={14} />
-              <span>{t('navigation.userMenu.aiObservability')}</span>
+              <IconNavigation size={14} />
+              <span>{t('navigation.items.dashboard')}</span>
             </Link>
             <Link
               href="/settings"

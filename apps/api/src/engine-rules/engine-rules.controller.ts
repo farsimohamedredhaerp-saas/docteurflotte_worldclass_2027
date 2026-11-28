@@ -6,32 +6,47 @@ import {
   Body,
   Param,
   Query,
+  Req,
+  UnauthorizedException,
   UseGuards,
-  Headers,
 } from '@nestjs/common';
 import { EngineRulesConfigService } from './engine-rules.service';
-import { JwtAuthGuard } from '../auth/auth.guard';
+import { AuthenticatedRequest, JwtAuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { PlatformAdminGuard } from '../admin/guards/platform-admin.guard';
 import {
   EngineRuleCategory,
   EngineRuleCode,
   UpdateEngineRuleParamDto,
+  UserRole,
 } from '@docteurflotte/contracts';
 
 @Controller('engine-rules')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class EngineRulesConfigController {
   constructor(private readonly rulesService: EngineRulesConfigService) {}
 
+  private resolveAuthorizedTenantId(req: AuthenticatedRequest): string {
+    const tenantId = req?.tenantId || req?.user?.tenantId;
+    if (!tenantId) {
+      throw new UnauthorizedException('Contexte tenant authentifié manquant.');
+    }
+    return tenantId;
+  }
+
   @Get()
   async listRules(
+    @Req() req: AuthenticatedRequest,
     @Query('category') category?: EngineRuleCategory,
-    @Headers('x-tenant-id') tenantId?: string,
   ) {
+    const tenantId = req.user?.role === UserRole.PLATFORM_ADMIN ? undefined : this.resolveAuthorizedTenantId(req);
     return this.rulesService.listRules(tenantId, category);
   }
 
   @Get('summary/fiscal')
-  async getFiscalSummary(@Headers('x-tenant-id') tenantId?: string) {
+  async getFiscalSummary(@Req() req: AuthenticatedRequest) {
+    const tenantId = req.user?.role === UserRole.PLATFORM_ADMIN ? undefined : this.resolveAuthorizedTenantId(req);
     const [ras, guarantee, stampDuty, f20, vatForfeiture] = await Promise.all([
       this.rulesService.getFiscalRasParams(tenantId),
       this.rulesService.getGuaranteeWithholdingParams(tenantId),
@@ -50,7 +65,8 @@ export class EngineRulesConfigController {
   }
 
   @Get('summary/telematics')
-  async getTelematicsSummary(@Headers('x-tenant-id') tenantId?: string) {
+  async getTelematicsSummary(@Req() req: AuthenticatedRequest) {
+    const tenantId = req.user?.role === UserRole.PLATFORM_ADMIN ? undefined : this.resolveAuthorizedTenantId(req);
     const [cusum, ghostRefuel, cylinderHead, idleWaste, clutchSlip] = await Promise.all([
       this.rulesService.getTelematicsCusumParams(tenantId),
       this.rulesService.getGhostRefuelParams(tenantId),
@@ -69,7 +85,8 @@ export class EngineRulesConfigController {
   }
 
   @Get('summary/regulatory')
-  async getRegulatorySummary(@Headers('x-tenant-id') tenantId?: string) {
+  async getRegulatorySummary(@Req() req: AuthenticatedRequest) {
+    const tenantId = req.user?.role === UserRole.PLATFORM_ADMIN ? undefined : this.resolveAuthorizedTenantId(req);
     const [enacta, drivingHours, coldChain] = await Promise.all([
       this.rulesService.getEnactaParams(tenantId),
       this.rulesService.getDrivingHoursParams(tenantId),
@@ -84,7 +101,8 @@ export class EngineRulesConfigController {
   }
 
   @Get('summary/procurement')
-  async getProcurementSummary(@Headers('x-tenant-id') tenantId?: string) {
+  async getProcurementSummary(@Req() req: AuthenticatedRequest) {
+    const tenantId = req.user?.role === UserRole.PLATFORM_ADMIN ? undefined : this.resolveAuthorizedTenantId(req);
     const [threeWayMatch, sparePartsSerial, odometerCheck] = await Promise.all([
       this.rulesService.getThreeWayMatchParams(tenantId),
       this.rulesService.getSparePartsSerialParams(tenantId),
@@ -99,10 +117,12 @@ export class EngineRulesConfigController {
   }
 
   @Post('tenant')
+  @Roles(UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR)
   async setTenantParam(
     @Body() dto: UpdateEngineRuleParamDto,
-    @Headers('x-tenant-id') tenantId: string,
+    @Req() req: AuthenticatedRequest,
   ) {
+    const tenantId = this.resolveAuthorizedTenantId(req);
     return this.rulesService.setTenantParam(
       tenantId,
       dto.ruleCategory,
@@ -114,6 +134,7 @@ export class EngineRulesConfigController {
   }
 
   @Post('superadmin')
+  @UseGuards(PlatformAdminGuard)
   async setSuperAdminParam(
     @Body()
     dto: UpdateEngineRuleParamDto & { isLockedByLaw?: boolean },
@@ -129,11 +150,13 @@ export class EngineRulesConfigController {
   }
 
   @Delete('tenant/:ruleCode/:paramKey')
+  @Roles(UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR)
   async resetTenantParam(
     @Param('ruleCode') ruleCode: EngineRuleCode,
     @Param('paramKey') paramKey: string,
-    @Headers('x-tenant-id') tenantId: string,
+    @Req() req: AuthenticatedRequest,
   ) {
+    const tenantId = this.resolveAuthorizedTenantId(req);
     return this.rulesService.resetTenantParam(tenantId, ruleCode, paramKey);
   }
 }

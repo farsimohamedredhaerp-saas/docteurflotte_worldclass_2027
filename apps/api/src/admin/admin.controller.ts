@@ -8,18 +8,21 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import {
+  AdminAssignDeviceDto,
+  AdminReviewBindingDto,
   CreateDecisionConfigDto,
   DecisionEngineSimulationParams,
   PlatformFiscalFuelPrice,
-  PlatformTelematicsGateway,
   PlatformTenant,
   UpdateDecisionConfigDto,
   UpdatePlatformRegulatoryEnactaRuleDto,
 } from '@docteurflotte/contracts';
+import { UpdateGatewayConfigDto } from './dto/update-gateway-config.dto';
 import { JwtAuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
 import { PlatformAdminGuard } from './guards/platform-admin.guard';
 import { AdminTenantsService } from './services/admin-tenants.service';
@@ -27,6 +30,7 @@ import { AdminDecisionEngineService } from './services/admin-decision-engine.ser
 import { AdminFiscalService } from './services/admin-fiscal.service';
 import { AdminGatewaysService } from './services/admin-gateways.service';
 import { AdminAuditService } from './services/admin-audit.service';
+import { AdminTelematicsService } from './services/admin-telematics.service';
 
 @Controller('admin')
 @UseGuards(JwtAuthGuard, PlatformAdminGuard)
@@ -37,6 +41,7 @@ export class AdminController {
     private readonly fiscalService: AdminFiscalService,
     private readonly gatewaysService: AdminGatewaysService,
     private readonly auditService: AdminAuditService,
+    private readonly adminTelematicsService: AdminTelematicsService,
   ) {}
 
   @Get('overview')
@@ -170,13 +175,60 @@ export class AdminController {
     return this.gatewaysService.getGateways();
   }
 
+  @Get('gateways/diagnostics')
+  async getGatewayDiagnostics() {
+    return this.gatewaysService.getGatewayDiagnostics();
+  }
+
   @Patch('gateways/:id')
   async updateGateway(
     @Param('id') id: string,
-    @Body() body: Partial<PlatformTelematicsGateway>,
+    @Body() body: UpdateGatewayConfigDto,
     @Req() req: AuthenticatedRequest,
   ) {
     return this.gatewaysService.updateGateway(id, body, req.user?.email || 'admin@docteurflotte.dz');
+  }
+
+  // Télématique Souveraine : Attribution exclusive boîtiers & Validation réglementaire des appairages DZ
+  @Get('telematics/devices')
+  async getAllTelematicsDevices() {
+    return this.adminTelematicsService.listAllDevices();
+  }
+
+  @Get('telematics/gateway-devices')
+  async discoverGatewayDevices() {
+    return this.adminTelematicsService.discoverGatewayDevices();
+  }
+
+  @Post('telematics/devices/assign')
+  @HttpCode(HttpStatus.OK)
+  async assignDeviceToTenant(
+    @Body() body: AdminAssignDeviceDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.adminTelematicsService.assignDeviceToTenant(
+      body,
+      req.user?.email || 'admin@docteurflotte.dz',
+    );
+  }
+
+  @Get('telematics/bindings')
+  async listBindingsForReview(@Query('status') status?: string) {
+    return this.adminTelematicsService.listBindingsForReview(status);
+  }
+
+  @Post('telematics/bindings/:id/review')
+  @HttpCode(HttpStatus.OK)
+  async reviewBinding(
+    @Param('id') id: string,
+    @Body() body: AdminReviewBindingDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.adminTelematicsService.reviewBinding(
+      id,
+      body,
+      req.user?.email || 'admin@docteurflotte.dz',
+    );
   }
 
   // Audit Logs

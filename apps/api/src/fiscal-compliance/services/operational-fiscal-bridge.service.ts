@@ -4,7 +4,7 @@ import {
   BadRequestException,
   Logger,
 } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInSystemContext, runInTenantContext } from '../../database/database.service';
 import { FiscalDocumentService } from './fiscal-document.service';
 import { FiscalEventService } from './fiscal-event.service';
 import { FiscalProfileService } from './fiscal-profile.service';
@@ -78,9 +78,11 @@ export class OperationalFiscalBridgeService {
     // 1. Recherche d'activité CNRC principale si profil configuré
     let cnrcActivityId: string | undefined;
     try {
-      const primaryActivityRes = await this.db.query<{ id: string }>(
-        `SELECT id FROM tenant_cnrc_activities WHERE tenant_id = $1 AND is_primary = true LIMIT 1`,
-        [tenantId],
+      const primaryActivityRes = await runInTenantContext(this.db, tenantId, (client) =>
+        client.query<{ id: string }>(
+          `SELECT id FROM tenant_cnrc_activities WHERE tenant_id = $1 AND is_primary = true LIMIT 1`,
+          [tenantId],
+        ),
       );
       if (primaryActivityRes.rows.length > 0) {
         cnrcActivityId = primaryActivityRes.rows[0].id;
@@ -145,8 +147,10 @@ export class OperationalFiscalBridgeService {
     if (!totalTtc || totalTtc <= 0) {
       let gasoilPrice: number = ALGERIA_FISCAL_RATES.GASOIL_REFERENCE_PRICE_LITER_DZD;
       try {
-        const priceRes = await this.db.query<{ price_per_liter_dzd: string | number }>(
-          `SELECT price_per_liter_dzd FROM platform_fiscal_fuel_prices WHERE fuel_type = 'GASOIL' ORDER BY effective_date DESC LIMIT 1`,
+        const priceRes = await runInSystemContext(this.db, (client) =>
+          client.query<{ price_per_liter_dzd: string | number }>(
+            `SELECT price_per_liter_dzd FROM platform_fiscal_fuel_prices WHERE fuel_type = 'GASOIL' ORDER BY effective_date DESC LIMIT 1`,
+          ),
         );
         if (priceRes.rows.length > 0) {
           gasoilPrice = Number(priceRes.rows[0].price_per_liter_dzd);
@@ -165,9 +169,11 @@ export class OperationalFiscalBridgeService {
     // 2. Recherche d'activité CNRC
     let cnrcActivityId: string | undefined;
     try {
-      const primaryActivityRes = await this.db.query<{ id: string }>(
-        `SELECT id FROM tenant_cnrc_activities WHERE tenant_id = $1 AND is_primary = true LIMIT 1`,
-        [tenantId],
+      const primaryActivityRes = await runInTenantContext(this.db, tenantId, (client) =>
+        client.query<{ id: string }>(
+          `SELECT id FROM tenant_cnrc_activities WHERE tenant_id = $1 AND is_primary = true LIMIT 1`,
+          [tenantId],
+        ),
       );
       if (primaryActivityRes.rows.length > 0) {
         cnrcActivityId = primaryActivityRes.rows[0].id;
@@ -202,11 +208,13 @@ export class OperationalFiscalBridgeService {
     // 5. Mise à jour des dépenses directes du chantier
     if (log.siteId) {
       try {
-        await this.db.query(
-          `UPDATE site_workspaces
-           SET total_expenses_dzd = total_expenses_dzd + $1, updated_at = NOW()
-           WHERE id = $2 AND tenant_id = $3`,
-          [totalTtc, log.siteId, tenantId],
+        await runInTenantContext(this.db, tenantId, (client) =>
+          client.query(
+            `UPDATE site_workspaces
+             SET total_expenses_dzd = total_expenses_dzd + $1, updated_at = NOW()
+             WHERE id = $2 AND tenant_id = $3`,
+            [totalTtc, log.siteId, tenantId],
+          ),
         );
       } catch (err) {
         this.logger.warn(`Impossible de mettre à jour total_expenses_dzd du chantier ${log.siteId}: ${(err as Error).message}`);
@@ -229,9 +237,11 @@ export class OperationalFiscalBridgeService {
     );
 
     // 1. Vérification du chantier
-    const siteRes = await this.db.query<SiteWorkspaceDbRow>(
-      `SELECT * FROM site_workspaces WHERE id = $1 AND tenant_id = $2`,
-      [dto.siteId, tenantId],
+    const siteRes = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<SiteWorkspaceDbRow>(
+        `SELECT * FROM site_workspaces WHERE id = $1 AND tenant_id = $2`,
+        [dto.siteId, tenantId],
+      ),
     );
     if (siteRes.rows.length === 0) {
       throw new NotFoundException(`Chantier introuvable: ${dto.siteId}`);
@@ -241,18 +251,22 @@ export class OperationalFiscalBridgeService {
     // 2. Résolution Asset-Centric de l'actif racine lié
     let assetId = dto.assetId;
     if (!assetId) {
-      const assignmentRes = await this.db.query<{ asset_id: string }>(
-        `SELECT asset_id FROM asset_site_assignments 
-         WHERE site_id = $1 AND tenant_id = $2 AND status = 'ACTIVE' 
-         ORDER BY start_date DESC LIMIT 1`,
-        [dto.siteId, tenantId],
+      const assignmentRes = await runInTenantContext(this.db, tenantId, (client) =>
+        client.query<{ asset_id: string }>(
+          `SELECT asset_id FROM asset_site_assignments 
+           WHERE site_id = $1 AND tenant_id = $2 AND status = 'ACTIVE' 
+           ORDER BY start_date DESC LIMIT 1`,
+          [dto.siteId, tenantId],
+        ),
       );
       if (assignmentRes.rows.length > 0) {
         assetId = assignmentRes.rows[0].asset_id;
       } else {
-        const fallbackRes = await this.db.query<{ id: string }>(
-          `SELECT id FROM assets WHERE tenant_id = $1 LIMIT 1`,
-          [tenantId],
+        const fallbackRes = await runInTenantContext(this.db, tenantId, (client) =>
+          client.query<{ id: string }>(
+            `SELECT id FROM assets WHERE tenant_id = $1 LIMIT 1`,
+            [tenantId],
+          ),
         );
         if (fallbackRes.rows.length > 0) {
           assetId = fallbackRes.rows[0].id;
@@ -265,9 +279,11 @@ export class OperationalFiscalBridgeService {
     // 3. Activité CNRC du tenant
     let cnrcActivityId: string | undefined;
     try {
-      const primaryActivityRes = await this.db.query<{ id: string }>(
-        `SELECT id FROM tenant_cnrc_activities WHERE tenant_id = $1 AND is_primary = true LIMIT 1`,
-        [tenantId],
+      const primaryActivityRes = await runInTenantContext(this.db, tenantId, (client) =>
+        client.query<{ id: string }>(
+          `SELECT id FROM tenant_cnrc_activities WHERE tenant_id = $1 AND is_primary = true LIMIT 1`,
+          [tenantId],
+        ),
       );
       if (primaryActivityRes.rows.length > 0) {
         cnrcActivityId = primaryActivityRes.rows[0].id;
@@ -313,12 +329,14 @@ export class OperationalFiscalBridgeService {
     const fiscalEvent = await this.fiscalEventService.createEventFromDocument(tenantId, fiscalDocument.id);
 
     // 7. Mise à jour du chiffre d'affaires / revenus du chantier
-    const updatedSiteRes = await this.db.query<SiteWorkspaceDbRow>(
-      `UPDATE site_workspaces
-       SET total_revenue_dzd = total_revenue_dzd + $1, updated_at = NOW()
-       WHERE id = $2 AND tenant_id = $3
-       RETURNING *`,
-      [amountHt, dto.siteId, tenantId],
+    const updatedSiteRes = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<SiteWorkspaceDbRow>(
+        `UPDATE site_workspaces
+         SET total_revenue_dzd = total_revenue_dzd + $1, updated_at = NOW()
+         WHERE id = $2 AND tenant_id = $3
+         RETURNING *`,
+        [amountHt, dto.siteId, tenantId],
+      ),
     );
 
     return {

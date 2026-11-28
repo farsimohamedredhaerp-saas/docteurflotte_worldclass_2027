@@ -60,6 +60,11 @@ import {
   ChassisTemplate,
   VehicleIdentity,
 } from './demoFallbackData';
+import { AuthClient } from '../../lib/api-auth';
+import { AssetClient } from '../../lib/api-assets';
+import { TelematicsClient } from '../../lib/api-telematics';
+import { useDemoMode } from '../../context/DemoModeContext';
+import { Asset, FleetLiveAsset } from '@docteurflotte/contracts';
 
 // Re-export des types pour les consommateurs
 export type {
@@ -1435,6 +1440,98 @@ export function resolveVehicleCategory(id?: string): string {
   return 'truck';
 }
 
+function extractWilayaHud(plate?: string | null): string {
+  if (!plate) return '';
+  const clean = plate.trim();
+  const sfx = clean.match(/-(\d{2})$/);
+  if (sfx && Number(sfx[1]) >= 1 && Number(sfx[1]) <= 58) return `W${sfx[1]}`;
+  const pfx = clean.match(/^(\d{2})-/);
+  if (pfx && Number(pfx[1]) >= 1 && Number(pfx[1]) <= 58) return `W${pfx[1]}`;
+  return '';
+}
+
+function buildRealHudSchema(asset: Asset, live?: FleetLiveAsset): VehicleSchema {
+  const cat = asset.category;
+  const tplKey: ChassisTemplate =
+    cat === 'HEAVY_TRUCK' || cat === 'CONSTRUCTION_EQUIPMENT' ? 'truck' : 'van';
+  const template = DEMO_FALLBACK_DATA[tplKey] || DEMO_FALLBACK_DATA.van;
+  const plate = (live?.assetCode || asset.code || asset.name || '').trim();
+  const nameClean = (live?.assetName || asset.name || '').trim();
+  const brandModel = [live?.brand || asset.brand, live?.model || asset.model]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  const fullName = [nameClean, brandModel].filter(Boolean).join(' • ') || plate;
+  const lat = live?.latitude != null ? Number(live.latitude) : 0;
+  const lng = live?.longitude != null ? Number(live.longitude) : 0;
+  const alt = live?.altitude != null ? Number(live.altitude) : 0;
+  const spd = live?.speed != null ? Math.round(Number(live.speed)) : 0;
+  const pingMs = live?.lastRecordedAt ? 18 : 0;
+  const rpm = live?.engineRpm ?? 0;
+  const coolant = live?.coolantTempC ?? 0;
+  const fuel = live?.fuelLevelPct ?? 0;
+  const batt = live?.batteryVoltageV ?? 0;
+  const engLoad = live?.engineLoadPct ?? 0;
+  const oilBar = live?.oilPressureKpa != null ? Number((live.oilPressureKpa / 100).toFixed(2)) : 0;
+
+  const realValues: Record<string, number | string> = {};
+  for (const s of template.sensorsSchema) {
+    if (s.key === 'rpm') realValues[s.key] = rpm;
+    else if (s.key === 'coolant') realValues[s.key] = coolant;
+    else if (s.key === 'fuel') realValues[s.key] = fuel;
+    else if (s.key === 'batt') realValues[s.key] = batt;
+    else if (s.key === 'oil_press' || s.key === 'oil') realValues[s.key] = oilBar;
+    else if (s.key === 'eng_load' || s.key === 'load') realValues[s.key] = engLoad;
+    else realValues[s.key] = 0;
+  }
+
+  return {
+    id: asset.id,
+    chassisTemplate: tplKey,
+    code: plate,
+    shortName: nameClean || plate,
+    fullName,
+    identity: {
+      vin: live?.vin || live?.deviceUniqueId || asset.boundDevice?.uniqueId || 'NON RENSEIGNÉ',
+      plate,
+      wilaya: extractWilayaHud(plate) || undefined,
+      protocol:
+        live?.sourceProvider
+          ? `${live.sourceProvider} (Données Réelles)`
+          : live?.deviceUniqueId || asset.boundDevice?.uniqueId
+            ? `Passerelle IoT (${live?.deviceUniqueId || asset.boundDevice?.uniqueId})`
+            : 'Mode 0 Déclaratif',
+      dimensions: `${asset.year || '—'}`,
+      weightLabel: `${Number(live?.currentMeterValue ?? asset.currentMeterValue ?? 0).toLocaleString('fr-DZ')} km`,
+      odometerKm: Number(live?.currentMeterValue ?? asset.currentMeterValue ?? 0),
+    },
+    sensorsSchema: template.sensorsSchema.map((s) => ({ ...s, jitter: 0 })),
+    nodesSchema: template.nodesSchema,
+    rulSchema: template.rulSchema,
+    demoPayload: {
+      gps: {
+        lat,
+        lng,
+        alt,
+        speed: spd,
+        heading: live?.course != null ? `${Math.round(live.course)}°` : '—',
+        latencyMs: pingMs,
+      },
+      values: realValues,
+      rulHealth: {},
+      dtcs: (live?.dtcCodes || []).map((c) => ({
+        code: c,
+        spn: c,
+        targetNodeId: template.nodesSchema[0]?.id || 'van-eng',
+        desc: `Défaut remonté par le calculateur (${c})`,
+        severity: 'warning',
+        count: 1,
+        time: live?.lastRecordedAt ? new Date(live.lastRecordedAt).toISOString().slice(11, 19) : '',
+      })),
+    },
+  };
+}
+
 export function VehicleDiagnosticTacticalHud({
   initialCategory = 'truck',
   onBackToCockpit,
@@ -1442,25 +1539,74 @@ export function VehicleDiagnosticTacticalHud({
   initialCategory?: string;
   onBackToCockpit?: () => void;
 }) {
+  const { isDemoMode } = useDemoMode();
+  const [realSchemas, setRealSchemas] = useState<VehicleSchema[] | null>(null);
   const resolvedCategory = resolveVehicleCategory(initialCategory);
-  const [activeVehicleId, setActiveVehicleId] = useState<string>(resolvedCategory);
+  const [activeVehicleId, setActiveVehicleId] = useState<string>(initialCategory || resolvedCategory);
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
     DEMO_FALLBACK_DATA[resolvedCategory]?.nodesSchema[0]?.id || 'trk-eng'
   );
-  const [isLiveSim, setIsLiveSim] = useState<boolean>(true);
+  const [isLiveSim, setIsLiveSim] = useState<boolean>(false);
   const [scanlineOn, setScanlineOn] = useState<boolean>(true);
   const [showPayloadInjector, setShowPayloadInjector] = useState<boolean>(false);
   const [utcTime, setUtcTime] = useState<string>('14:32:45 UTC');
   const [simTick, setSimTick] = useState<number>(0);
 
-  // Synchronisation si initialCategory change depuis l'URL
+  // Chargement des actifs réels si l'utilisateur est authentifié
   useEffect(() => {
+    const token = AuthClient.getToken();
+    if (!token || isDemoMode) {
+      setRealSchemas(null);
+      setIsLiveSim(true);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLiveSim(false);
+
+    const loadRealHud = async () => {
+      try {
+        const [assets, fleetLive] = await Promise.all([
+          AssetClient.listAssets(token).catch(() => []),
+          TelematicsClient.getFleetLive(token).catch(() => []),
+        ]);
+        if (cancelled) return;
+        const liveMap = new Map<string, FleetLiveAsset>();
+        (fleetLive || []).forEach((l) => {
+          if (l.assetId) liveMap.set(l.assetId, l);
+        });
+        const schemas = (assets || []).map((a) => buildRealHudSchema(a, liveMap.get(a.id)));
+        setRealSchemas(schemas);
+        if (schemas.length > 0) {
+          const matched =
+            schemas.find((s) => s.id === initialCategory || s.code === initialCategory) || schemas[0];
+          setActiveVehicleId(matched.id);
+          if (matched.nodesSchema[0]) {
+            setSelectedNodeId(matched.nodesSchema[0].id);
+          }
+        }
+      } catch {
+        if (!cancelled) setRealSchemas([]);
+      }
+    };
+
+    void loadRealHud();
+    const pollId = setInterval(loadRealHud, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(pollId);
+    };
+  }, [isDemoMode, initialCategory]);
+
+  // Synchronisation si initialCategory change depuis l'URL (mode démo uniquement)
+  useEffect(() => {
+    if (realSchemas !== null) return;
     const nextCat = resolveVehicleCategory(initialCategory);
     setActiveVehicleId(nextCat);
     if (DEMO_FALLBACK_DATA[nextCat]?.nodesSchema[0]) {
       setSelectedNodeId(DEMO_FALLBACK_DATA[nextCat].nodesSchema[0].id);
     }
-  }, [initialCategory]);
+  }, [initialCategory, realSchemas]);
 
   // Surcharges manuelles des données capteurs
   const [customOverrides, setCustomOverrides] = useState<
@@ -1476,12 +1622,22 @@ export function VehicleDiagnosticTacticalHud({
     sensors: true,
   });
 
+  const isRealMode = realSchemas !== null;
+  const activeRealSchema = isRealMode
+    ? realSchemas.find((s) => s.id === activeVehicleId) || realSchemas[0]
+    : undefined;
+
   const vehicleSchema =
-    DEMO_FALLBACK_DATA[activeVehicleId] || DEMO_FALLBACK_DATA.truck;
+    activeRealSchema ||
+    DEMO_FALLBACK_DATA[activeVehicleId] ||
+    DEMO_FALLBACK_DATA.truck;
 
   const handleSelectVehicle = (vId: string) => {
     setActiveVehicleId(vId);
-    const nextSchema = DEMO_FALLBACK_DATA[vId] || DEMO_FALLBACK_DATA.truck;
+    const nextSchema =
+      (isRealMode ? realSchemas.find((s) => s.id === vId) : undefined) ||
+      DEMO_FALLBACK_DATA[vId] ||
+      DEMO_FALLBACK_DATA.truck;
     if (nextSchema.nodesSchema[0]) {
       setSelectedNodeId(nextSchema.nodesSchema[0].id);
     }
@@ -1648,66 +1804,106 @@ export function VehicleDiagnosticTacticalHud({
           </div>
         </div>
 
-        {/* Sélecteur des 6 Classes de Véhicules de la Flotte */}
+        {/* Sélecteur des véhicules : Actifs réels si connecté, ou 6 classes démo sinon */}
         <div className="max-w-[1600px] mx-auto px-3 py-1.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 bg-slate-900/40">
-          {VEHICLE_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeVehicleId === tab.id;
-            const vSchema = DEMO_FALLBACK_DATA[tab.id];
-            const vPayload =
-              tab.id === activeVehicleId ? liveTelemetryPayload : vSchema.demoPayload;
-
-            const tabSensors = vSchema.sensorsSchema.map((s) => ({
-              status: evaluateSensorStatus(vPayload.values[s.key], s.thresholds),
-            }));
-            const tabRul = vSchema.rulSchema.map((r) => ({
-              status: evaluateSensorStatus(vPayload.rulHealth[r.key] ?? 100, {
-                critLow: 20,
-                warnLow: 40,
-              }),
-            }));
-            const { globalStatus: tabStatus } = computeDynamicHealth(
-              tabSensors,
-              tabRul,
-              vPayload.dtcs
-            );
-
-            const dotColor =
-              tabStatus === 'CRITICAL'
-                ? 'bg-rose-500'
-                : tabStatus === 'WARNING'
-                ? 'bg-amber-400'
-                : 'bg-emerald-400';
-
-            return (
-              <button
-                key={tab.id}
-                onClick={() => handleSelectVehicle(tab.id)}
-                className={`relative text-left px-2.5 py-2 border transition flex items-center justify-between cursor-pointer ${
-                  isActive
-                    ? 'bg-cyan-950/50 border-cyan-400 text-slate-100 shadow-[inset_0_0_12px_rgba(34,211,238,0.15)]'
-                    : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      isActive ? 'text-cyan-400' : 'text-slate-500'
+          {isRealMode ? (
+            realSchemas.length === 0 ? (
+              <div className="col-span-full px-3 py-2 text-xs font-mono text-slate-400">
+                Aucun actif réel enregistré pour votre organisation.
+              </div>
+            ) : (
+              realSchemas.map((rs) => {
+                const isActive = rs.id === vehicleSchema.id;
+                return (
+                  <button
+                    key={rs.id}
+                    onClick={() => handleSelectVehicle(rs.id)}
+                    className={`relative text-left px-2.5 py-2 border transition flex items-center justify-between cursor-pointer ${
+                      isActive
+                        ? 'bg-cyan-950/50 border-cyan-400 text-slate-100 shadow-[inset_0_0_12px_rgba(34,211,238,0.15)]'
+                        : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
                     }`}
-                  />
-                  <div className="truncate">
-                    <div className="text-[10px] font-mono font-bold tracking-wider truncate">
-                      {tab.label}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Truck
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-cyan-400' : 'text-slate-500'
+                        }`}
+                      />
+                      <div className="truncate">
+                        <div className="text-[10px] font-mono font-bold tracking-wider truncate">
+                          {rs.identity.plate}
+                        </div>
+                        <div className="text-[9px] font-mono text-slate-400 truncate">
+                          {rs.shortName}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[9px] font-mono text-slate-500 truncate">
-                      {tab.sub}
+                    <span className="w-2 h-2 shrink-0 bg-emerald-400" />
+                  </button>
+                );
+              })
+            )
+          ) : (
+            VEHICLE_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeVehicleId === tab.id;
+              const vSchema = DEMO_FALLBACK_DATA[tab.id];
+              const vPayload =
+                tab.id === activeVehicleId ? liveTelemetryPayload : vSchema.demoPayload;
+
+              const tabSensors = vSchema.sensorsSchema.map((s) => ({
+                status: evaluateSensorStatus(vPayload.values[s.key], s.thresholds),
+              }));
+              const tabRul = vSchema.rulSchema.map((r) => ({
+                status: evaluateSensorStatus(vPayload.rulHealth[r.key] ?? 100, {
+                  critLow: 20,
+                  warnLow: 40,
+                }),
+              }));
+              const { globalStatus: tabStatus } = computeDynamicHealth(
+                tabSensors,
+                tabRul,
+                vPayload.dtcs
+              );
+
+              const dotColor =
+                tabStatus === 'CRITICAL'
+                  ? 'bg-rose-500'
+                  : tabStatus === 'WARNING'
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-400';
+
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => handleSelectVehicle(tab.id)}
+                  className={`relative text-left px-2.5 py-2 border transition flex items-center justify-between cursor-pointer ${
+                    isActive
+                      ? 'bg-cyan-950/50 border-cyan-400 text-slate-100 shadow-[inset_0_0_12px_rgba(34,211,238,0.15)]'
+                      : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-cyan-400' : 'text-slate-500'
+                      }`}
+                    />
+                    <div className="truncate">
+                      <div className="text-[10px] font-mono font-bold tracking-wider truncate">
+                        {tab.label}
+                      </div>
+                      <div className="text-[9px] font-mono text-slate-500 truncate">
+                        {tab.sub}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <span className={`w-2 h-2 shrink-0 ${dotColor}`} />
-              </button>
-            );
-          })}
+                  <span className={`w-2 h-2 shrink-0 ${dotColor}`} />
+                </button>
+              );
+            })
+          )}
         </div>
 
         {/* TIROIR INTERACTIF : CURSEURS DE TEST & INJECTEUR JSON */}
@@ -1863,7 +2059,7 @@ export function VehicleDiagnosticTacticalHud({
         onToggleScanline={() => setScanlineOn(!scanlineOn)}
         layers={layers}
         onToggleLayer={toggleLayer}
-        framesPerSec={isLiveSim ? 420 + (simTick % 19) : 0}
+        framesPerSec={isRealMode ? 0 : isLiveSim ? 420 + (simTick % 19) : 0}
       />
     </div>
   );

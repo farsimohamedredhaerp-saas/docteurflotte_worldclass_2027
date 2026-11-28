@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { AuthClient } from '../lib/api-auth';
+import { resolvePostAuthRedirect, sanitizeNextPath } from '../lib/routes';
 import {
   buildDeterministicSandboxTwin,
   getSimulationDigitalTwin,
@@ -189,6 +190,51 @@ describe('Auth & Digital Twin Simulation Resiliency (Login, Register & Sandbox)'
       // Simulation de l'activation du mode démo hors-ligne
       window.localStorage.setItem('df_demo_mode_active', 'true');
       expect(window.localStorage.getItem('df_demo_mode_active')).toBe('true');
+    });
+
+    it('ne retourne aucun tenant/email hardcodé en mode production', () => {
+      const prevEnv = process.env.NODE_ENV;
+      (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
+      try {
+        expect(AuthClient.getSavedTenants()).toEqual([]);
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
+      }
+    });
+  });
+
+  describe('Routage Post-Connexion & Anti Open-Redirect', () => {
+    it('redirige un tenant ayant terminé le setup vers /dashboard (et non /)', () => {
+      expect(
+        resolvePostAuthRedirect({ userRole: 'TENANT_ADMIN', isSetupCompleted: true }),
+      ).toBe('/dashboard');
+    });
+
+    it('redirige un tenant sans setup terminé vers /setup même si ?next est présent', () => {
+      expect(
+        resolvePostAuthRedirect(
+          { userRole: 'TENANT_ADMIN', isSetupCompleted: false },
+          '/work-orders',
+        ),
+      ).toBe('/setup');
+    });
+
+    it('redirige un PLATFORM_ADMIN vers /admin par défaut', () => {
+      expect(
+        resolvePostAuthRedirect({ userRole: 'PLATFORM_ADMIN', isSetupCompleted: true }),
+      ).toBe('/admin');
+    });
+
+    it('bloque un non-SuperAdmin qui tente ?next=/admin vers /dashboard et rejette les URLs externes', () => {
+      expect(
+        resolvePostAuthRedirect(
+          { userRole: 'TENANT_ADMIN', isSetupCompleted: true },
+          '/admin/tenants',
+        ),
+      ).toBe('/dashboard');
+      expect(sanitizeNextPath('https://evil.example.com')).toBeNull();
+      expect(sanitizeNextPath('//evil.example.com')).toBeNull();
+      expect(sanitizeNextPath('/work-orders?status=OPEN')).toBe('/work-orders?status=OPEN');
     });
   });
 });

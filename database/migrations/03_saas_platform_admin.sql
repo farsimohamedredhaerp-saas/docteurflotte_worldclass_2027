@@ -519,10 +519,14 @@ ON CONFLICT (rule_code) DO NOTHING;
 -- G. Passerelles Télématiques Autonomes Traccar & Flespi
 INSERT INTO platform_telematics_gateways (
     name, provider_type, endpoint_url, api_port, protocol_ports, health_status, is_active_gateway, max_packets_per_sec, current_latency_ms
-) VALUES
-('Traccar Local National (Cluster Principal)', 'TRACCAR_SELF_HOSTED', 'http://localhost:8085', 8085, '5027 (Teltonika), 5001 (Coban), 5093 (Queclink)', 'HEALTHY', TRUE, 8000, 8),
-('Flespi Failover Stateless (Secours Zéro PII)', 'FLESPI_FAILOVER', 'https://flespi.io/gw', 443, 'Token-Masked Gateway (Only Hardware IMEI)', 'HEALTHY', FALSE, 2500, 24)
-ON CONFLICT DO NOTHING;
+)
+SELECT * FROM (VALUES
+    ('Traccar Local National (Cluster Principal)', 'TRACCAR_SELF_HOSTED', 'http://localhost:8085', 8085, '5023 (Teltonika), 5055 (OsmAnd/HTTP), 5001 (Coban), 5093 (Queclink)', 'HEALTHY', TRUE, 8000, 8),
+    ('Flespi Failover Stateless (Secours Zéro PII)', 'FLESPI_FAILOVER', 'https://flespi.io/gw', 443, 'HTTP Stream POST JSON', 'HEALTHY', FALSE, 2500, 24)
+) AS v(name, provider_type, endpoint_url, api_port, protocol_ports, health_status, is_active_gateway, max_packets_per_sec, current_latency_ms)
+WHERE NOT EXISTS (
+    SELECT 1 FROM platform_telematics_gateways g WHERE g.provider_type = v.provider_type
+);
 
 -- H. Initialisation des Tenants Pilotes
 INSERT INTO platform_tenants (

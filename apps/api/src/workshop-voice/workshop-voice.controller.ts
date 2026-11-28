@@ -3,9 +3,9 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   Post,
   Req,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { WorkshopVoiceService } from './workshop-voice.service';
@@ -17,6 +17,14 @@ import { VoiceQueryDto, VoiceRouteResult, WorkshopDictionaryEntry } from './dto/
 export class WorkshopVoiceController {
   constructor(private readonly voiceService: WorkshopVoiceService) {}
 
+  private requireTenantId(req?: AuthenticatedRequest): string {
+    const tenantId = req?.tenantId || req?.user?.tenantId;
+    if (!tenantId) {
+      throw new UnauthorizedException('Contexte tenant authentifié requis.');
+    }
+    return tenantId;
+  }
+
   /**
    * Routeur Déterministe d'Atelier en Court-Circuit (< 400 ms).
    */
@@ -24,11 +32,8 @@ export class WorkshopVoiceController {
   async routeVoice(
     @Req() req: AuthenticatedRequest,
     @Body() dto: VoiceQueryDto,
-    @Headers('x-tenant-id') headerTenantId?: string,
   ): Promise<VoiceRouteResult> {
-    if (!dto.tenantId) {
-      dto.tenantId = req?.tenantId || headerTenantId;
-    }
+    dto.tenantId = this.requireTenantId(req);
     return this.voiceService.processVoiceQuery(dto);
   }
 
@@ -36,9 +41,8 @@ export class WorkshopVoiceController {
   async queryVoice(
     @Req() req: AuthenticatedRequest,
     @Body() dto: VoiceQueryDto,
-    @Headers('x-tenant-id') headerTenantId?: string,
   ): Promise<VoiceRouteResult> {
-    return this.routeVoice(req, dto, headerTenantId);
+    return this.routeVoice(req, dto);
   }
 
   /**

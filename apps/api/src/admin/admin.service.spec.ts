@@ -1,8 +1,9 @@
-import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { PlatformAdminGuard } from './guards/platform-admin.guard';
 import { AdminTenantsService } from './services/admin-tenants.service';
 import { AdminDecisionEngineService } from './services/admin-decision-engine.service';
 import { AdminFiscalService } from './services/admin-fiscal.service';
+import { AdminGatewaysService } from './services/admin-gateways.service';
 import { UserRole } from '@docteurflotte/contracts';
 
 describe('AdminControlPlane (Unit Tests)', () => {
@@ -49,16 +50,18 @@ describe('AdminControlPlane (Unit Tests)', () => {
   });
 
   describe('AdminTenantsService', () => {
-    it('devrait agréger les KPIs de vue d ensemble', async () => {
+    it('devrait agréger les KPIs de vue d ensemble depuis tenants, assets et users', async () => {
       const mockPool = {
         query: jest.fn().mockImplementation((sql: string) => {
-          if (sql.includes('platform_tenants')) {
-            return Promise.resolve({ rows: [{ total: '5', active: '4', trial: '1' }] });
+          if (sql.includes('FROM tenants t')) {
+            return Promise.resolve({
+              rows: [{ total: '5', active: '4', trial: '1', demo_total: '2' }],
+            });
           }
-          if (sql.includes('assets')) {
-            return Promise.resolve({ rows: [{ total: '42' }] });
+          if (sql.includes('FROM assets a')) {
+            return Promise.resolve({ rows: [{ total: '42', demo_total: '10' }] });
           }
-          if (sql.includes('users')) {
+          if (sql.includes('FROM users u')) {
             return Promise.resolve({ rows: [{ total: '12' }] });
           }
           if (sql.includes('platform_config_publications')) {
@@ -83,7 +86,11 @@ describe('AdminControlPlane (Unit Tests)', () => {
       const kpis = await service.getPlatformOverview();
       expect(kpis.totalTenants).toBe(5);
       expect(kpis.activeTenants).toBe(4);
+      expect(kpis.trialTenants).toBe(1);
+      expect(kpis.demoTenantsCount).toBe(2);
       expect(kpis.totalVehicles).toBe(42);
+      expect(kpis.demoVehiclesCount).toBe(10);
+      expect(kpis.totalUsers).toBe(12);
       expect(kpis.activeDecisionConfigVersion).toBe('v2.0-PROD-BASELINE');
       expect(kpis.healthyGatewaysCount).toBe(2);
     });
@@ -292,6 +299,70 @@ describe('AdminControlPlane (Unit Tests)', () => {
       expect(updated.tariff_total_ttc_dzd).toBe(3570);
       expect(updated.internal_tco_provision_dzd).toBe(10000);
       expect(mockPool.query).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('AdminGatewaysService', () => {
+    it('génère un token aléatoire, stocke uniquement son hash SHA-256 et rédige le secret dans l audit', async () => {
+      const mockStorage = { invalidateGatewayConfigCache: jest.fn().mockResolvedValue(undefined) } as any;
+      const mockPool = {
+        query: jest.fn()
+          .mockResolvedValueOnce({
+            rowCount: 1,
+            rows: [
+              {
+                id: 'gw-flespi',
+                name: 'Flespi Failover',
+                provider_type: 'FLESPI_FAILOVER',
+                endpoint_url: 'https://flespi.io/gw',
+                api_port: 443,
+                protocol_ports: 'HTTP Stream',
+                health_status: 'HEALTHY',
+                is_active_gateway: false,
+                ingestion_enabled: true,
+                can_decoding_enabled: true,
+                ingestion_mode: 'GPS_AND_CAN',
+                webhook_path: '/api/v1/ingest/webhooks/flespi',
+                webhook_token_hash: 'sha256dummy',
+                webhook_token_hint: '****abcd',
+                max_packets_per_sec: 2500,
+                current_latency_ms: 24,
+                last_heartbeat_at: new Date().toISOString(),
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+              },
+            ],
+          })
+          .mockResolvedValueOnce({ rowCount: 1 }),
+      };
+
+      const service = new AdminGatewaysService({ getPool: () => mockPool } as any, mockStorage);
+      const updated = await service.updateGateway(
+        'gw-flespi',
+        { generate_webhook_token: true, ingestion_enabled: true, can_decoding_enabled: true },
+        'superadmin@docteurflotte.dz',
+      );
+
+      expect(updated.generated_webhook_token).toMatch(/^df_[a-f0-9]{48}$/);
+      expect(updated.webhook_token_configured).toBe(true);
+      expect(updated.webhook_token_source).toBe('DATABASE');
+      expect((updated as any).webhook_token_hash).toBeUndefined();
+      expect(mockStorage.invalidateGatewayConfigCache).toHaveBeenCalledWith('FLESPI_FAILOVER');
+
+      // Vérifie que l'audit log ne contient jamais le token généré en clair
+      const auditArgs = mockPool.query.mock.calls[1][1];
+      expect(auditArgs[2]).toContain('[REDACTED_ONE_TIME_SECRET]');
+      expect(auditArgs[2]).not.toContain(updated.generated_webhook_token);
+    });
+
+    it('rejette un token manuel trop court (< 12 caractères)', async () => {
+      const mockPool = { query: jest.fn() };
+      const service = new AdminGatewaysService({ getPool: () => mockPool } as any);
+
+      await expect(
+        service.updateGateway('gw-flespi', { webhook_token: 'short123' }, 'admin@docteurflotte.dz'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockPool.query).not.toHaveBeenCalled();
     });
   });
 });

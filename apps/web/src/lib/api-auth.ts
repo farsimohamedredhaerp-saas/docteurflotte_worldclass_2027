@@ -1,12 +1,15 @@
 import {
   AuthResponse,
   AuthUser,
+  ChangePasswordDto,
+  CreateTenantUserDto,
   LoginDto,
   RegisterTenantDto,
   TenantSettings,
   TenantSetupDto,
   TenantSetupResponse,
   UpdateTenantSettingsDto,
+  UserRole,
   PurgeDemoDataResponse,
   UserProfileResponse,
   RegimeArbitrageInputDto,
@@ -36,6 +39,7 @@ export class AuthClient {
   static async registerTenant(dto: RegisterTenantDto): Promise<AuthResponse> {
     const res = await fetch(`${API_BASE_URL}/auth/register-tenant`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(dto),
     });
@@ -51,6 +55,7 @@ export class AuthClient {
     const payload = typeof dtoOrEmail === 'string' ? { email: dtoOrEmail, password: password || '' } : dtoOrEmail;
     const res = await fetch(`${API_BASE_URL}/auth/login`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -60,6 +65,116 @@ export class AuthClient {
       throw new Error(data.message || 'Identifiants invalides.');
     }
     return { ...data, token: data.accessToken };
+  }
+
+  static async refreshSession(): Promise<AuthResponse | null> {
+    try {
+      const refreshToken =
+        typeof window !== 'undefined' ? localStorage.getItem('df_refresh_token') : null;
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+      });
+      if (!res.ok) return null;
+      const data: AuthResponse = await res.json();
+      this.saveSession(data);
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  static async logoutServer(): Promise<void> {
+    try {
+      const refreshToken =
+        typeof window !== 'undefined' ? localStorage.getItem('df_refresh_token') : null;
+      await fetch(`${API_BASE_URL}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+      });
+    } catch {
+      // Échec silencieux si hors-ligne
+    }
+  }
+
+  static async changePassword(dto: ChangePasswordDto, token: string): Promise<{ success: boolean }> {
+    const res = await fetch(`${API_BASE_URL}/auth/change-password`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(dto),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.message || 'Échec du changement de mot de passe.');
+    }
+    return data;
+  }
+
+  static async listTenantUsers(token: string): Promise<AuthUser[]> {
+    const res = await fetch(`${API_BASE_URL}/users`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.message || 'Impossible de charger la liste des collaborateurs.');
+    }
+    return data;
+  }
+
+  static async createTenantUser(dto: CreateTenantUserDto, token: string): Promise<AuthUser> {
+    const res = await fetch(`${API_BASE_URL}/users`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(dto),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.message || 'Impossible de créer le collaborateur.');
+    }
+    return data;
+  }
+
+  static async updateUserRole(userId: string, role: UserRole, token: string): Promise<AuthUser> {
+    const res = await fetch(`${API_BASE_URL}/users/${encodeURIComponent(userId)}/role`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ role }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.message || 'Impossible de modifier le rôle.');
+    }
+    return data;
+  }
+
+  static async updateUserStatus(userId: string, isActive: boolean, token: string): Promise<AuthUser> {
+    const res = await fetch(`${API_BASE_URL}/users/${encodeURIComponent(userId)}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ isActive }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.message || 'Impossible de modifier le statut.');
+    }
+    return data;
   }
 
   static async completeSetup(dto: TenantSetupDto, token: string): Promise<TenantSetupResponse> {
@@ -156,29 +271,26 @@ export class AuthClient {
   // Récupération des tenants/organisations créés ou enregistrés localement
   static getSavedTenants(): SavedTenantEntry[] {
     if (typeof window === 'undefined') return [];
+    const devFallback: SavedTenantEntry[] =
+      process.env.NODE_ENV === 'production'
+        ? []
+        : [
+            {
+              name: 'Entreprise BTH',
+              slug: 'entreprise-bth',
+              email: 'admin@farsi.dz',
+            },
+          ];
     try {
       const raw = localStorage.getItem('df_saved_tenants') || localStorage.getItem('df_created_tenants');
       if (!raw) {
-        // Espace par défaut préconfiguré pour commodité locale
-        return [
-          {
-            name: 'Entreprise BTH',
-            slug: 'entreprise-bth',
-            email: 'admin@farsi.dz',
-          },
-        ];
+        return devFallback;
       }
       const list = JSON.parse(raw);
       if (Array.isArray(list) && list.length > 0) {
         return list;
       }
-      return [
-        {
-          name: 'Entreprise BTH',
-          slug: 'entreprise-bth',
-          email: 'admin@farsi.dz',
-        },
-      ];
+      return devFallback;
     } catch {
       return [];
     }
@@ -213,6 +325,18 @@ export class AuthClient {
         localStorage.setItem('df_auth_token', auth.accessToken);
         localStorage.setItem('df_auth_user', JSON.stringify(auth.user));
         localStorage.setItem('df_auth_tenant', JSON.stringify(auth.tenant));
+        if (auth.refreshToken) {
+          localStorage.setItem('df_refresh_token', auth.refreshToken);
+        }
+
+        if (typeof document !== 'undefined') {
+          const isHttps = window.location?.protocol === 'https:';
+          const secureFlag = isHttps ? '; Secure' : '';
+          document.cookie = `df_session=1; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
+          document.cookie = `df_role=${encodeURIComponent(auth.user?.role || '')}; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
+          document.cookie = `df_setup_done=${auth.tenant?.isSetupCompleted ? '1' : '0'}; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
+          document.cookie = `df_demo=0; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
+        }
 
         // Enregistrement automatique de l'organisation connectée
         if (auth.tenant?.slug) {
@@ -295,6 +419,13 @@ export class AuthClient {
         localStorage.removeItem('df_auth_token');
         localStorage.removeItem('df_auth_user');
         localStorage.removeItem('df_auth_tenant');
+        localStorage.removeItem('df_refresh_token');
+        if (typeof document !== 'undefined') {
+          document.cookie = 'df_session=; path=/; max-age=0; SameSite=Lax';
+          document.cookie = 'df_role=; path=/; max-age=0; SameSite=Lax';
+          document.cookie = 'df_setup_done=; path=/; max-age=0; SameSite=Lax';
+          document.cookie = 'df_demo=; path=/; max-age=0; SameSite=Lax';
+        }
         window.dispatchEvent(new CustomEvent('auth:session-changed', { detail: null }));
       } catch (err) {
         console.error('[AuthClient] Erreur lors du nettoyage de session:', err);

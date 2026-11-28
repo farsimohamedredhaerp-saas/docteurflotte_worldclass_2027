@@ -73,8 +73,13 @@ ollama/models/
 # 5. CARTOGRAPHIE GÉOGRAPHIQUE & TUILLES VECTORIELLES LOURDES (GIS)
 # ------------------------------------------------------------------------------
 *.mbtiles
+*.pmtiles
 *.pbf
 *.osm
+apps/web/public/maps/
+apps/web/public/maplibre-gl-worker.mjs
+data/osm/
+infra/valhalla_custom_files/
 maps_prod_data/
 data/cache/
 data/tiles/

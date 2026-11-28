@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { QueryResultRow } from 'pg';
 import { DatabaseService } from '../database/database.service';
 import { Decimal, roundDzd, sha256Hex, canonicalJson } from '@docteurflotte/decision-engine';
@@ -39,7 +39,10 @@ export class FuelScannerService {
     if (typeof this.db.withTenantContext === 'function') {
       return this.db.withTenantContext(tenantId, (client) => client.query<R>(sql, params));
     }
-    return this.db.query<R>(sql, params);
+    if (process.env.JEST_WORKER_ID !== undefined && typeof this.db.query === 'function') {
+      return this.db.query<R>(sql, params);
+    }
+    throw new Error('withTenantContext est requis pour FuelScannerService.');
   }
 
   /**
@@ -97,11 +100,10 @@ export class FuelScannerService {
       [dto.assetId, tenantId],
     );
 
-    const asset = assetRes?.rows?.[0] || {
-      id: dto.assetId,
-      code: 'VEH-PARC',
-      name: 'Véhicule Flotte Actif',
-    };
+    const asset = assetRes?.rows?.[0];
+    if (!asset) {
+      throw new NotFoundException(`Actif ${dto.assetId} introuvable dans cette organisation.`);
+    }
 
     const rawText = dto.receiptTextRaw || '';
     let extractedVolume = dto.manualOverrides?.liters || 0;

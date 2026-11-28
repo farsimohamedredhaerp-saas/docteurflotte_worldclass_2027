@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { RoutingModule } from '../routing/routing.module';
 import { CanJ1939DecoderService } from './services/can-j1939-decoder.service';
 import { TelemetryNormalizerService } from './services/telemetry-normalizer.service';
 import { TelemetryStorageService } from './services/telemetry-storage.service';
@@ -28,8 +30,10 @@ import { NaftalStatementParserService } from './services/naftal-statement-parser
 import { TopographicConsistencyService } from './services/topographic-consistency.service';
 import { TechnicalDossierPdfService } from './services/technical-dossier-pdf.service';
 import { ErpIntegrationExportService } from './services/erp-integration-export.service';
+import { StatefulJ1939EngineService } from './services/stateful-j1939-engine.service';
 
 @Module({
+  imports: [AuthModule, RoutingModule],
   controllers: [
     TelemetryIngestionController,
     DispatchDecisionController,
@@ -62,6 +66,7 @@ import { ErpIntegrationExportService } from './services/erp-integration-export.s
     TopographicConsistencyService,
     TechnicalDossierPdfService,
     ErpIntegrationExportService,
+    StatefulJ1939EngineService,
   ],
   exports: [
     TelemetryNormalizerService,
@@ -84,6 +89,7 @@ import { ErpIntegrationExportService } from './services/erp-integration-export.s
     TopographicConsistencyService,
     TechnicalDossierPdfService,
     ErpIntegrationExportService,
+    StatefulJ1939EngineService,
   ],
 })
 export class FleetIntelligenceModule {}

@@ -10,6 +10,11 @@ export interface CreateAssetFormData {
   primaryMeterType: MeterType;
   initialMeterValue: number;
   maintenanceIntervalValue: number;
+  telematicsDeviceId?: string;
+  telematicsImei?: string;
+  telematicsDeviceName?: string;
+  telematicsDeviceModel?: string;
+  syncToGateways?: boolean;
 }
 
 export interface EditAssetFormData {

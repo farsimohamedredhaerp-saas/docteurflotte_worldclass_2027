@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import { DeliveryDispute, ShipmentStatus } from '@docteurflotte/contracts';
 
 interface DisputeRow {
@@ -35,52 +35,54 @@ export class DeliveryDisputeService {
       throw new BadRequestException('lveId et description sont obligatoires pour déclarer un litige.');
     }
 
-    // 1. Récupération de la LVE
-    const lveRes = await this.db.query<{ id: string; asset_id: string }>(
-      `SELECT id, asset_id FROM logistics_consignment_notes WHERE tenant_id = $1 AND id = $2`,
-      [tenantId, data.lveId],
-    );
-    if (lveRes.rows.length === 0) {
-      throw new NotFoundException(`Lettre de voiture introuvable: ${data.lveId}`);
-    }
-    const lve = lveRes.rows[0];
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      // 1. Récupération de la LVE
+      const lveRes = await client.query<{ id: string; asset_id: string }>(
+        `SELECT id, asset_id FROM logistics_consignment_notes WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, data.lveId],
+      );
+      if (lveRes.rows.length === 0) {
+        throw new NotFoundException(`Lettre de voiture introuvable: ${data.lveId}`);
+      }
+      const lve = lveRes.rows[0];
 
-    // 2. Numéro de litige séquentiel
-    const countRes = await this.db.query<{ count: string | number }>(
-      `SELECT COUNT(*)::int as count FROM logistics_delivery_disputes WHERE tenant_id = $1`,
-      [tenantId],
-    );
-    const seq = Number(countRes.rows[0].count) + 1;
-    const disputeNumber = `LIT-LVE-${new Date().getFullYear()}-${seq.toString().padStart(4, '0')}`;
+      // 2. Numéro de litige séquentiel
+      const countRes = await client.query<{ count: string | number }>(
+        `SELECT COUNT(*)::int as count FROM logistics_delivery_disputes WHERE tenant_id = $1`,
+        [tenantId],
+      );
+      const seq = Number(countRes.rows[0].count) + 1;
+      const disputeNumber = `LIT-LVE-${new Date().getFullYear()}-${seq.toString().padStart(4, '0')}`;
 
-    // 3. Insertion litige avec blocage systématique de la facturation
-    const insertSql = `
-      INSERT INTO logistics_delivery_disputes (
-        tenant_id, lve_id, asset_id, dispute_number, dispute_type, description,
-        estimated_claim_amount_dzd, is_billing_blocked, status, photos_urls
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, 'OPEN', $8)
-      RETURNING *
-    `;
-    const params = [
-      tenantId,
-      data.lveId,
-      lve.asset_id,
-      disputeNumber,
-      data.disputeType,
-      data.description,
-      data.estimatedClaimAmountDzd || 0,
-      JSON.stringify(data.photosUrls || []),
-    ];
+      // 3. Insertion litige avec blocage systématique de la facturation
+      const insertSql = `
+        INSERT INTO logistics_delivery_disputes (
+          tenant_id, lve_id, asset_id, dispute_number, dispute_type, description,
+          estimated_claim_amount_dzd, is_billing_blocked, status, photos_urls
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, 'OPEN', $8)
+        RETURNING *
+      `;
+      const params = [
+        tenantId,
+        data.lveId,
+        lve.asset_id,
+        disputeNumber,
+        data.disputeType,
+        data.description,
+        data.estimatedClaimAmountDzd || 0,
+        JSON.stringify(data.photosUrls || []),
+      ];
 
-    const res = await this.db.query<DisputeRow>(insertSql, params);
+      const res = await client.query<DisputeRow>(insertSql, params);
 
-    // 4. Mise à jour de la LVE à DISPUTED
-    await this.db.query(
-      `UPDATE logistics_consignment_notes SET status = 'DISPUTED', updated_at = NOW() WHERE id = $1`,
-      [data.lveId],
-    );
+      // 4. Mise à jour de la LVE à DISPUTED
+      await client.query(
+        `UPDATE logistics_consignment_notes SET status = 'DISPUTED', updated_at = NOW() WHERE id = $1 AND tenant_id = $2`,
+        [data.lveId, tenantId],
+      );
 
-    return this.mapRow(res.rows[0]);
+      return this.mapRow(res.rows[0]);
+    });
   }
 
   async settleDispute(tenantId: string, disputeId: string): Promise<DeliveryDispute> {
@@ -90,7 +92,9 @@ export class DeliveryDisputeService {
       WHERE tenant_id = $1 AND id = $2
       RETURNING *
     `;
-    const res = await this.db.query<DisputeRow>(updateSql, [tenantId, disputeId]);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<DisputeRow>(updateSql, [tenantId, disputeId]),
+    );
     if (res.rows.length === 0) {
       throw new NotFoundException(`Litige introuvable: ${disputeId}`);
     }
@@ -105,7 +109,9 @@ export class DeliveryDisputeService {
       params.push(lveId);
     }
     sql += ` ORDER BY created_at DESC`;
-    const res = await this.db.query<DisputeRow>(sql, params);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<DisputeRow>(sql, params),
+    );
     return res.rows.map((r) => this.mapRow(r));
   }
 

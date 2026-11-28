@@ -74,6 +74,16 @@ export class TraccarDeviceDto {
   @IsString() name: string;
   @IsString() uniqueId: string; // IMEI
   @IsOptional() @IsString() status?: string;
+  @IsOptional() @IsString() model?: string | null;
+  @IsOptional() @IsString() category?: string | null;
+  @IsOptional() @IsString() phone?: string | null;
+  @IsOptional() @IsString() contact?: string | null;
+  @IsOptional() @IsString() lastUpdate?: string | null;
+  @IsOptional() @IsNumber() groupId?: number | null;
+  @IsOptional() @IsNumber() calendarId?: number | null;
+  @IsOptional() @IsNumber() positionId?: number | null;
+  @IsOptional() disabled?: boolean;
+  @IsOptional() @IsObject() attributes?: Record<string, unknown>;
 }
 
 export class TraccarPositionDto {
@@ -81,17 +91,35 @@ export class TraccarPositionDto {
   @IsNumber() deviceId: number;
   @IsOptional() @IsString() protocol?: string;
   @IsString() fixTime: string;
+  @IsOptional() @IsString() deviceTime?: string;
+  @IsOptional() @IsString() serverTime?: string;
+  @IsOptional() valid?: boolean;
+  @IsOptional() outdated?: boolean;
   @IsNumber() latitude: number;
   @IsNumber() longitude: number;
   @IsOptional() @IsNumber() altitude?: number = 0;
   @IsOptional() @IsNumber() speed?: number = 0; // En noeuds (Knots) dans Traccar
   @IsOptional() @IsNumber() course?: number = 0;
-  @IsObject() attributes: Record<string, unknown> = {};
+  @IsOptional() @IsNumber() accuracy?: number;
+  @IsOptional() address?: string | null;
+  @IsOptional() network?: Record<string, unknown> | null;
+  @IsOptional() geofenceIds?: number[];
+  @IsOptional() @IsObject() attributes: Record<string, unknown> = {};
 }
 
 export class TraccarWebhookRequestDto {
-  @ValidateNested() @Type(() => TraccarPositionDto) position: TraccarPositionDto;
-  @ValidateNested() @Type(() => TraccarDeviceDto) device: TraccarDeviceDto;
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => TraccarPositionDto)
+  position?: TraccarPositionDto;
+
+  @ValidateNested()
+  @Type(() => TraccarDeviceDto)
+  device: TraccarDeviceDto;
+
+  @IsOptional()
+  @IsObject()
+  event?: Record<string, unknown>;
 }
 
 // --- Payload Entrant Flespi (Failover Stateless) ---
@@ -101,7 +129,8 @@ export class FlespiStreamRequestDto {
 
 // --- Payload Entrant Mode 0 (Sans Boîtier) ---
 export class Mode0VirtualIngestionDto {
-  @IsString() tenantId: string;
+  /** Dérivé côté serveur depuis le JWT authentifié (ignoré si fourni par le client). */
+  @IsOptional() @IsString() tenantId?: string;
   @IsString() vehicleId: string;
   @IsEnum(Mode0EventType) eventType: Mode0EventType;
   @IsOptional() @IsString() recordedAt?: string;

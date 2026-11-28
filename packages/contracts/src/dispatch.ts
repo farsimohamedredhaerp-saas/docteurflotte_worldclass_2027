@@ -133,6 +133,8 @@ export interface MissionRequestDto {
   originLon: number;
   destinationName: string;
   destinationWilayaCode: number;
+  destinationLat?: number;
+  destinationLon?: number;
   transitWilayaCodes: number[];
   plannedDepartureUtc: string;
   routeDistanceKm: number;
@@ -195,6 +197,12 @@ export interface DispatchDecisionResult {
   originalEtdUtc: string;
   recommendedEtdUtc: string;
   valhallaAvoidPolygons: Record<string, unknown>[];
+  valhallaRoute?: {
+    distanceKm: number;
+    durationMinutes: number;
+    maxGradientPct: number;
+    routingSource: 'VALHALLA' | 'DEGRADED_FALLBACK';
+  };
   routeAdvisoryNotes: string[];
   violationsDetected: ViolationDetail[];
   generatedWorkOrders: WorkOrderGenerated[];

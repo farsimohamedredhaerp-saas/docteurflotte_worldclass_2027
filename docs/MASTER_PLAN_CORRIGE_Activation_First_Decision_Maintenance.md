@@ -1,8 +1,33 @@
 # MASTER PLAN CORRIGÉ — Plateforme SaaS décisionnelle et de maintenance multi-métier
 
-**Version : 2.0 — 23 octobre 2026**  
+**Version : 2.0 (Archivée & Réconciliée avec le Code Réel) — 21 Novembre 2026**  
+**Document Directeur Actif :** [`MASTER_SPEC.md`](file:///e:/docteurflotte_2027_world_class/MASTER_SPEC.md) (v3.0) & [`docs/development-plan-master-spec.md`](file:///e:/docteurflotte_2027_world_class/docs/development-plan-master-spec.md)  
+**Contrat d'Ingénierie Associé :** [`AGENTS.md`](file:///e:/docteurflotte_2027_world_class/AGENTS.md) (v4.0)  
 **Marché de départ : Algérie · Extension visée : Afrique**  
 **Principe de conception : Activation-First, Decision-First, Evidence-Driven**
+
+> [!IMPORTANT]
+> **Avis de Réconciliation & Statut Réel d'Implémentation (21 Novembre 2026) :**  
+> Ce document historique décrivait un cadre de simplification stratégique (*Activation-First*). Il ne doit **PAS** être interprété comme une description restrictive du code existant, ni être utilisé pour geler ou déprécier les briques déterministes déjà implémentées et vérifiées par tests automatisés dans le monorepo (**606 tests passants au total**).
+> 
+> ### Matrice Canonique d'Alignement Code ↔ Spécification ↔ Statut MVP
+> | Domaine / Brique | Statut Code | Statut Test | Statut MVP Pilote | Justification & Preuve Réelle |
+> | :--- | :---: | :---: | :---: | :--- |
+> | **Multi-tenant RLS Fail-Closed** | `IMPLEMENTED` | `VERIFIED` | **IN** | Migrations 08, 09, 22b + Tests unitaires RLS |
+> | **RBAC 9 Rôles (Serveur)** | `IMPLEMENTED` | `VERIFIED` | **IN** | `@docteurflotte/contracts` + Guards NestJS |
+> | **Actifs, Compteurs, OT, Budgets** | `IMPLEMENTED` | `VERIFIED` | **IN** | `apps/api/src/work-orders` & `decisions` |
+> | **5 Règles Déterministes MVP** | `IMPLEMENTED` | `VERIFIED` | **IN** | `decisions.service.spec.ts` (5 tests passants) |
+> | **Cadre de Preuve P1-P5** | `IMPLEMENTED` | `VERIFIED` | **IN** | `EvidenceLevel` + Invariant coercitif testé |
+> | **Métrique North Star (TDOE)** | `IMPLEMENTED` | `VERIFIED` | **IN** | `df_tdoe_score_ratio` + `calculateTdoe()` |
+> | **5 Règles Fiscales/Réglementaires DZ** | `IMPLEMENTED` | `VERIFIED` | **IN (`source_pending`)** | `packages/decision-engine` (139 tests passants) |
+> | **Moteur J1939 CUSUM, Ghost, Idle** | `IMPLEMENTED` | `VERIFIED` | **IN** | `stateful-j1939-engine.spec.ts` + Lua atomique |
+> | **Routage Valhalla Topographique 3D** | `IMPLEMENTED` | `VERIFIED` | **IN (Mode 0)** | `topographic-router.spec.ts` (8 tests passants) |
+> | **Routeur Phonétique Darja (< 50ms)** | `IMPLEMENTED` | `VERIFIED` | **IN (Atelier)** | `darja-intent-router.spec.ts` |
+> | **Télémétrie TimescaleDB + BullMQ** | `IMPLEMENTED` | `VERIFIED` | **IN** | Worker distribué + Hypertables compressées |
+> | **PWA Terrain DVIR Offline-First** | `IMPLEMENTED` | `VERIFIED` | **IN** | `dvir-offline-sync.spec.ts` |
+> | **Modèles Arrhenius / Archard continus** | `IMPLEMENTED` | `CONTRACT` | **DEFERRED (Couche 3)** | Exige 90 jours d'historique continu réel |
+> | **RAG LLM Génératif Lourd (Ollama)** | `IMPLEMENTED` | `CONTRACT` | **DEFERRED (Couche 4)** | Non requis pour la boucle décisionnelle du pilote |
+
 
 ---
 

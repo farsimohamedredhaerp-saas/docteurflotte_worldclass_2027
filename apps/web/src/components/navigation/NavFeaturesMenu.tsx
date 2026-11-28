@@ -3,6 +3,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useI18n } from '../../lib/i18n';
+import { AuthClient, NavbarSession } from '../../lib/api-auth';
+import { useDemoMode } from '../../context/DemoModeContext';
+import {
+  buildNavVisibilityContext,
+  canAccessNavCategory,
+  canAccessNavHref,
+} from './navigationVisibility';
 
 import {
   IconTruck,
@@ -39,6 +46,12 @@ const FEATURE_CATEGORIES: FeatureCategory[] = [
     shortLabel: 'Parc',
     iconNode: <IconTruck size={14} strokeWidth={1.75} />,
     subfeatures: [
+      {
+        title: 'Tableau de Bord Exécutif',
+        desc: 'Vue de pilotage globale, KPIs flotte, alertes actives et arbitrage DZD.',
+        href: '/dashboard',
+        badge: 'PILOTAGE',
+      },
       {
         title: 'Inventaire des Actifs',
         desc: 'Poids lourds, engins BTP, véhicules légers et équipements industriels.',
@@ -183,9 +196,9 @@ const FEATURE_CATEGORIES: FeatureCategory[] = [
       },
       {
         title: 'Console Fleet Live & GPS',
-        desc: 'Positionnement en temps réel, vitesse et contact via passerelle Traccar.',
+        desc: 'Activer et enregistrer vos boîtiers GPS par IMEI, appairer aux véhicules et synchroniser Traccar / Flespi.',
         href: '/telematics',
-        badge: 'TRACCAR LIVE',
+        badge: 'BOÎTIERS & IMEI',
       },
       {
         title: 'Scanner Naftal & Anti-Fraude',
@@ -270,6 +283,12 @@ const FEATURE_CATEGORIES: FeatureCategory[] = [
         badge: 'ZÉRO HARDCODE',
       },
       {
+        title: 'Équipe & Rôles',
+        desc: 'Gestion des comptes gestionnaires, chefs d’atelier, chauffeurs et comptables.',
+        href: '/settings/users',
+        badge: 'RBAC',
+      },
+      {
         title: 'Données & Purge Démo',
         desc: 'Bascule propre vers les données réelles et purge synthétique.',
         href: '/settings',
@@ -312,6 +331,11 @@ const FEATURE_CATEGORIES: FeatureCategory[] = [
         href: '/admin/tenants',
       },
       {
+        title: 'Abonnements & Licences',
+        desc: 'Plans tarifaires DZ, négociation contrats et facturation proforma.',
+        href: '/admin/subscriptions',
+      },
+      {
         title: 'Moteur Décisionnel (6 Physiques)',
         desc: 'Gouvernance des 6 algorithmes physiques déterministes et rollbacks immuables.',
         href: '/admin/decision-engine',
@@ -343,6 +367,7 @@ const FEATURE_CATEGORIES: FeatureCategory[] = [
 ];
 
 const SUBFEATURE_KEYS: Record<string, string> = {
+  'Tableau de Bord Exécutif': 'navigation.items.dashboard',
   'Inventaire des Actifs': 'navigation.items.assetsInventory',
   'Chantiers & Engins BTP': 'navigation.items.chantiers',
   'Agriculture Saharienne & Forages': 'navigation.items.agriculture',
@@ -376,12 +401,14 @@ const SUBFEATURE_KEYS: Record<string, string> = {
   'Écarts Budgétaires': 'navigation.items.budgetVariances',
   'Coût du Risque d\'Inaction': 'navigation.items.inactionRisk',
   'Configuration Tenant': 'navigation.items.tenantConfig',
+  'Équipe & Rôles': 'navigation.items.teamUsers',
   'Données & Purge Démo': 'navigation.items.demoPurge',
   'Abonnement & Facturation DGI': 'navigation.items.dgiSubscription',
   'Assistant d\'Onboarding': 'navigation.items.onboardingWizard',
   'Console SuperAdmin': 'navigation.items.superadminConsole',
   'Surveillance IA Souveraine (Ollama / Qwen)': 'navigation.items.aiObservability',
   'Organisations & Tenants': 'navigation.items.tenants',
+  'Abonnements & Licences': 'navigation.items.subscriptions',
   'Moteur Décisionnel (6 Physiques)': 'navigation.items.decisionEngineAdmin',
   'Barèmes Fiscaux & Naftal': 'navigation.items.fiscalRatesAdmin',
   'Passerelles Télématiques': 'navigation.items.telematicsGateways',
@@ -389,10 +416,18 @@ const SUBFEATURE_KEYS: Record<string, string> = {
   'Guide d’Architecture & Fonctionnement': 'navigation.items.architectureGuide',
 };
 
-export function NavFeaturesMenu() {
+export function NavFeaturesMenu({ session }: { session?: NavbarSession | null }) {
   const { t, isRtl } = useI18n();
+  const { isDemoMode } = useDemoMode();
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const resolvedSession = session ?? AuthClient.getSession();
+  const visibilityCtx = buildNavVisibilityContext(resolvedSession, isDemoMode);
+  const visibleCategories = FEATURE_CATEGORIES.map((cat) => ({
+    ...cat,
+    subfeatures: cat.subfeatures.filter((sub) => canAccessNavHref(sub.href, visibilityCtx)),
+  })).filter((cat) => canAccessNavCategory(cat.id, visibilityCtx) && cat.subfeatures.length > 0);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -405,26 +440,44 @@ export function NavFeaturesMenu() {
   }, []);
 
   return (
-    <nav ref={menuRef} style={{ position: 'relative', maxWidth: '100%' }} aria-label="Navigation principale">
+    <nav ref={menuRef} style={{ position: 'relative', maxWidth: '100%', width: '100%', display: 'flex', justifyContent: 'center' }} aria-label="Navigation principale">
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: '0.2rem',
+          justifyContent: 'center',
+          flexWrap: 'wrap',
+          gap: '0.28rem',
           background: 'var(--df-bg-surface-2)',
-          padding: '0.2rem 0.3rem',
+          padding: '0.22rem 0.45rem',
           borderRadius: 'var(--df-radius-md)',
           border: '1px solid var(--df-border-subtle)',
           maxWidth: '100%',
-          overflowX: 'auto',
-          scrollbarWidth: 'none',
+          overflow: 'visible',
         }}
       >
-        {FEATURE_CATEGORIES.map((cat) => {
+        <Link
+          href="/dashboard"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.25rem',
+            padding: '0.26rem 0.65rem',
+            borderRadius: 'var(--df-radius-sm)',
+            background: 'var(--df-accent-blue-subtle)',
+            color: 'var(--df-accent-blue)',
+            fontSize: '0.78rem',
+            fontWeight: 700,
+            textDecoration: 'none',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <span>{t('navigation.items.dashboard')}</span>
+        </Link>
+        {visibleCategories.map((cat) => {
           const isOpen = activeMenu === cat.id;
           const catKey = cat.id === 'control-plane' ? 'controlPlane' : cat.id;
           const catLabel = t(`navigation.categories.${catKey}.label`);
-          const catShortLabel = t(`navigation.categories.${catKey}.shortLabel`);
 
           return (
             <button
@@ -436,8 +489,8 @@ export function NavFeaturesMenu() {
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.25rem',
-                padding: '0.22rem 0.45rem',
+                gap: '0.3rem',
+                padding: '0.26rem 0.6rem',
                 borderRadius: 'var(--df-radius-sm)',
                 background: isOpen ? 'var(--df-bg-surface-3)' : 'transparent',
                 color: isOpen ? 'var(--df-text-main)' : 'var(--df-text-secondary)',
@@ -463,8 +516,7 @@ export function NavFeaturesMenu() {
               }}
             >
               <span style={{ display: 'flex', color: 'var(--df-accent-blue)' }}>{cat.iconNode}</span>
-              <span className="hidden 2xl:inline">{catLabel}</span>
-              <span className="hidden lg:inline 2xl:hidden">{catShortLabel || catLabel}</span>
+              <span>{catLabel}</span>
               <span
                 style={{
                   display: 'flex',
@@ -501,7 +553,7 @@ export function NavFeaturesMenu() {
           }}
         >
           {(() => {
-            const cat = FEATURE_CATEGORIES.find((c) => c.id === activeMenu);
+            const cat = visibleCategories.find((c) => c.id === activeMenu);
             if (!cat) return null;
             const catKey = cat.id === 'control-plane' ? 'controlPlane' : cat.id;
             const catLabel = t(`navigation.categories.${catKey}.label`);

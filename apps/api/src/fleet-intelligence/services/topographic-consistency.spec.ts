@@ -90,4 +90,43 @@ describe('TopographicConsistencyService', () => {
     expect(result.declaredDeltaKm).toBe(-2000);
     expect(result.isMaintenanceUpdatePermitted).toBe(false);
   });
+
+  it('utilise ValhallaClientService dans verifyOdometerConsistencyWithValhalla lorsque les GPS sont fournis', async () => {
+    const mockValhalla = {
+      computeTruckRoute: jest.fn().mockResolvedValue({
+        routingSource: 'VALHALLA',
+        distanceKm: 298.4,
+        durationMinutes: 240,
+      }),
+    };
+    const svc = new TopographicConsistencyService(mockValhalla as any);
+
+    const res = await svc.verifyOdometerConsistencyWithValhalla(
+      'uuid-asset-2',
+      '16-402-19',
+      {
+        stationCode: 'ST-ALGER',
+        stationName: 'Naftal Alger',
+        wilayaCode: 16,
+        odometerKm: 50000,
+        timestamp: '2026-11-26T06:00:00Z',
+        latitude: 36.7538,
+        longitude: 3.0588,
+      },
+      {
+        stationCode: 'ST-SETIF',
+        stationName: 'Naftal Sétif',
+        wilayaCode: 19,
+        odometerKm: 50305, // 305 km vs 298.4 km (+2.2%)
+        timestamp: '2026-11-26T10:30:00Z',
+        latitude: 36.1911,
+        longitude: 5.4137,
+      },
+    );
+
+    expect(mockValhalla.computeTruckRoute).toHaveBeenCalledTimes(1);
+    expect(res.routingSource).toBe('VALHALLA');
+    expect(res.valhallaExpectedMinKm).toBe(298.4);
+    expect(res.hasDiscrepancyAlert).toBe(false);
+  });
 });

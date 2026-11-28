@@ -8,10 +8,13 @@ import { AdminDecisionEngineService } from './services/admin-decision-engine.ser
 import { AdminFiscalService } from './services/admin-fiscal.service';
 import { AdminGatewaysService } from './services/admin-gateways.service';
 import { AdminAuditService } from './services/admin-audit.service';
+import { AdminTelematicsService } from './services/admin-telematics.service';
 import { PlatformAdminGuard } from './guards/platform-admin.guard';
+import { FleetIntelligenceModule } from '../fleet-intelligence/fleet-intelligence.module';
+import { TelematicsModule } from '../telematics/telematics.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule],
+  imports: [DatabaseModule, AuthModule, FleetIntelligenceModule, TelematicsModule],
   controllers: [AdminController, ReferenceConfigController],
   providers: [
     AdminTenantsService,
@@ -19,6 +22,7 @@ import { PlatformAdminGuard } from './guards/platform-admin.guard';
     AdminFiscalService,
     AdminGatewaysService,
     AdminAuditService,
+    AdminTelematicsService,
     PlatformAdminGuard,
   ],
   exports: [
@@ -27,6 +31,7 @@ import { PlatformAdminGuard } from './guards/platform-admin.guard';
     AdminFiscalService,
     AdminGatewaysService,
     AdminAuditService,
+    AdminTelematicsService,
   ],
 })
 export class AdminModule {}

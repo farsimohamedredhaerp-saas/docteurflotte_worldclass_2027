@@ -14,17 +14,20 @@ import { TenantsService } from './tenants.service';
 import { TenantSetupDto } from './dto/tenant-setup.dto';
 import { UpdateTenantSettingsDto } from './dto/update-tenant-settings.dto';
 import { JwtAuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import {
   PurgeDemoDataResponse,
   TenantSettings,
   TenantSetupResponse,
+  UserRole,
 } from '@docteurflotte/contracts';
 import { RegulatoryStudioService } from '../regulatory-studio/regulatory-studio.service';
 import { RegimeArbitrageDto } from '../regulatory-studio/dto/regulatory-studio.dto';
 import { RegimeArbitrageEvaluation } from '@docteurflotte/decision-engine';
 
 @Controller('tenants')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class TenantsController {
   constructor(
     private readonly tenantsService: TenantsService,
@@ -32,6 +35,7 @@ export class TenantsController {
   ) { }
 
   @Post('setup')
+  @Roles(UserRole.TENANT_ADMIN)
   @HttpCode(HttpStatus.OK)
   async completeSetup(
     @Req() req: AuthenticatedRequest,
@@ -53,6 +57,7 @@ export class TenantsController {
   }
 
   @Put('settings')
+  @Roles(UserRole.TENANT_ADMIN)
   async updateSettings(
     @Req() req: AuthenticatedRequest,
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
@@ -62,6 +67,7 @@ export class TenantsController {
   }
 
   @Post('purge-demo')
+  @Roles(UserRole.TENANT_ADMIN)
   @HttpCode(HttpStatus.OK)
   async purgeDemo(@Req() req: AuthenticatedRequest): Promise<PurgeDemoDataResponse> {
     return this.tenantsService.purgeDemoData(req.tenantId);

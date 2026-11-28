@@ -6,6 +6,7 @@ import { ThemeProvider } from '../context/ThemeContext';
 import { DemoModeProvider } from '../context/DemoModeContext';
 import { SystemConfigProvider } from '../context/SystemConfigContext';
 import { DemoModeBanner } from '../components/navigation/DemoModeBanner';
+import { ClientSessionGuard } from '../components/auth/ClientSessionGuard';
 import { I18nProvider } from '@/lib/i18n';
 import { VALID_LOCALES, DEFAULT_LOCALE, type Locale } from '../locales/constants';
 
@@ -52,12 +53,6 @@ export default async function RootLayout({
   return (
     <html lang={initialLocale} dir={isRtl ? 'rtl' : 'ltr'} className={fontClass} suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Readex+Pro:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
         <script
           dangerouslySetInnerHTML={{
             __html: `
@@ -104,6 +99,7 @@ export default async function RootLayout({
           <ThemeProvider>
             <DemoModeProvider>
               <SystemConfigProvider>
+                <ClientSessionGuard />
                 <DemoModeBanner />
                 {children}
               </SystemConfigProvider>

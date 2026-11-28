@@ -16,8 +16,11 @@
     <entry key='database.user'>sa</entry>
     <entry key='database.password'></entry>
 
-    <!-- Transmission des événements et positions vers l'API DocteurFlotte -->
+    <!-- Transmission des positions GPS/CAN et événements vers l'API DocteurFlotte (Webhook sécurisé) -->
+    <entry key='forward.enable'>true</entry>
+    <entry key='forward.url'>http://host.docker.internal:3001/api/v1/ingest/webhooks/traccar</entry>
+    <entry key='forward.json'>true</entry>
     <entry key='event.forward.enable'>true</entry>
-    <entry key='event.forward.url'>http://host.docker.internal:3001/telematics/positions</entry>
+    <entry key='event.forward.url'>http://host.docker.internal:3001/api/v1/ingest/webhooks/traccar</entry>
 
 </properties>

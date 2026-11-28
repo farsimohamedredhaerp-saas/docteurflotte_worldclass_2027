@@ -15,20 +15,26 @@ import { AssetsService } from './assets.service';
 import { CreateAssetDto } from './dto/create-asset.dto';
 import { RecordMeterReadingDto } from './dto/record-meter-reading.dto';
 import { JwtAuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Asset, AssetCategory, MeterReading, MeterReadingResponse } from '@docteurflotte/contracts';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Asset, AssetCategory, MeterReading, MeterReadingResponse, UserRole } from '@docteurflotte/contracts';
 
 @Controller('assets')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class AssetsController {
   constructor(private readonly assetsService: AssetsService) {}
 
   @Post()
+  @Roles(UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR, UserRole.PLATFORM_ADMIN)
   async createAsset(
     @Req() req: AuthenticatedRequest,
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
     dto: CreateAssetDto,
   ): Promise<Asset> {
-    return this.assetsService.createAsset(req.tenantId, dto);
+    return this.assetsService.createAsset(req.tenantId, dto, {
+      actorRole: req.user?.role,
+      actorEmail: req.user?.email,
+    });
   }
 
   @Get()
@@ -45,6 +51,7 @@ export class AssetsController {
   }
 
   @Put(':id')
+  @Roles(UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER, UserRole.MAINTENANCE_SUPERVISOR)
   async updateAsset(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -54,6 +61,7 @@ export class AssetsController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER)
   async deleteAsset(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -62,6 +70,13 @@ export class AssetsController {
   }
 
   @Post(':id/readings')
+  @Roles(
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+    UserRole.TECHNICIAN,
+    UserRole.OPERATOR,
+  )
   async recordMeterReading(
     @Req() req: AuthenticatedRequest,
     @Param('id') assetId: string,

@@ -26,7 +26,7 @@ const DEMO_ALLOWED =
 
 export function DemoModeProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<NavbarSession>({ token: null, user: null, tenant: null });
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(DEMO_ALLOWED); // Démarre en démo (si autorisée) tant que session non résolue
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(false); // Toujours réel par défaut tant que session non résolue
   const [isGuest, setIsGuest] = useState<boolean>(true);
   const [mounted, setMounted] = useState(false);
 
@@ -40,16 +40,13 @@ export function DemoModeProvider({ children }: { children: ReactNode }) {
       // Les visiteurs sans connexion sont en Mode Démonstration (si la démo est autorisée)
       setIsDemoMode(DEMO_ALLOWED);
     } else {
-      // Pour les clients connectés, mode réel par défaut sauf s'ils ont explicitement activé le toggle démo
+      // Utilisateur authentifié : mode RÉEL strict par défaut (jamais de fuite démo au démarrage)
+      setIsDemoMode(false);
       if (typeof window !== 'undefined') {
         const savedPref = localStorage.getItem(DEMO_STORAGE_KEY);
-        if (!DEMO_ALLOWED || (currentSession.tenant?.dataOrigin === 'USER_ENTRY' && savedPref !== 'true')) {
-          setIsDemoMode(false);
-        } else {
-          setIsDemoMode(savedPref === 'true');
+        if (savedPref === 'true') {
+          localStorage.setItem(DEMO_STORAGE_KEY, 'false');
         }
-      } else {
-        setIsDemoMode(false);
       }
     }
   }, []);
@@ -84,6 +81,9 @@ export function DemoModeProvider({ children }: { children: ReactNode }) {
       const nextState = typeof forceState === 'boolean' ? forceState : !prev;
       if (typeof window !== 'undefined') {
         localStorage.setItem(DEMO_STORAGE_KEY, nextState ? 'true' : 'false');
+        if (typeof document !== 'undefined') {
+          document.cookie = `df_demo=${nextState ? '1' : '0'}; path=/; max-age=86400; SameSite=Lax`;
+        }
       }
       return nextState;
     });
@@ -92,7 +92,7 @@ export function DemoModeProvider({ children }: { children: ReactNode }) {
   return (
     <DemoModeContext.Provider
       value={{
-        isDemoMode: mounted ? isDemoMode : DEMO_ALLOWED,
+        isDemoMode: mounted ? isDemoMode : false,
         isGuest: mounted ? isGuest : true,
         toggleDemoMode,
         session,

@@ -107,8 +107,13 @@ export const AssetCard: React.FC<AssetCardProps> = React.memo(({
               )}
             </div>
 
-            <div className="text-[11px] text-[var(--df-text-muted)] font-mono">
-              {formatCategoryLabel(a.category)}
+            <div className="text-[11px] text-[var(--df-text-muted)] font-mono flex items-center gap-2 flex-wrap">
+              <span>{formatCategoryLabel(a.category)}</span>
+              {a.boundDevice?.uniqueId && (
+                <span className="px-1.5 py-0.5 rounded bg-[var(--df-status-ok-bg)] text-[var(--df-status-ok-text)] border border-[var(--df-status-ok-border)] text-[10px] font-semibold">
+                  IMEI {a.boundDevice.uniqueId}
+                </span>
+              )}
             </div>
           </div>
 

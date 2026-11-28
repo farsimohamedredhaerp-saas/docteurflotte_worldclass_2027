@@ -135,6 +135,8 @@ export interface PlatformVignetteTarif {
   created_at: string;
 }
 
+export type GatewayIngestionMode = 'GPS_ONLY' | 'GPS_AND_CAN' | 'CAN_PASSIVE';
+
 export interface PlatformTelematicsGateway {
   id: string;
   name: string;
@@ -144,11 +146,67 @@ export interface PlatformTelematicsGateway {
   protocol_ports: string;
   health_status: 'HEALTHY' | 'DEGRADED' | 'DOWN';
   is_active_gateway: boolean;
+  ingestion_enabled?: boolean;
+  webhook_path?: string | null;
+  webhook_token_configured?: boolean;
+  webhook_token_source?: 'DATABASE' | 'ENV' | 'NONE';
+  webhook_token_hint?: string | null;
+  can_decoding_enabled?: boolean;
+  ingestion_mode?: GatewayIngestionMode;
+  supported_vehicle_profiles?: string[];
+  notes?: string | null;
+  generated_webhook_token?: string;
+  rest_sync_enabled?: boolean;
+  rest_api_token_configured?: boolean;
+  rest_api_token_source?: 'DATABASE' | 'ENV' | 'NONE';
+  rest_api_token_hint?: string | null;
+  rest_api_username?: string | null;
+  flespi_default_device_type_id?: number | null;
+  flespi_channel_id?: number | null;
+  flespi_stream_id?: number | null;
+  last_sync_at?: string | null;
+  last_sync_status?: string | null;
+  last_sync_summary?: string | null;
   max_packets_per_sec: number;
   current_latency_ms: number;
   last_heartbeat_at: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface UpdatePlatformTelematicsGatewayDto {
+  name?: string;
+  endpoint_url?: string;
+  api_port?: number;
+  protocol_ports?: string;
+  health_status?: 'HEALTHY' | 'DEGRADED' | 'DOWN';
+  is_active_gateway?: boolean;
+  ingestion_enabled?: boolean;
+  can_decoding_enabled?: boolean;
+  ingestion_mode?: GatewayIngestionMode;
+  supported_vehicle_profiles?: string[];
+  webhook_token?: string;
+  generate_webhook_token?: boolean;
+  clear_webhook_token?: boolean;
+  rest_sync_enabled?: boolean;
+  rest_api_token?: string;
+  clear_rest_api_token?: boolean;
+  rest_api_username?: string | null;
+  flespi_default_device_type_id?: number | null;
+  flespi_channel_id?: number | null;
+  flespi_stream_id?: number | null;
+  notes?: string | null;
+}
+
+export interface TelematicsIngestionDiagnostics {
+  totalEvents24h: number;
+  traccarEvents24h: number;
+  flespiEvents24h: number;
+  canEnrichedEvents24h: number;
+  activeDevicesCount: number;
+  boundAssetsCount: number;
+  lastEventAt: string | null;
+  lastSourceProvider: string | null;
 }
 
 export interface PlatformAuditLog {
@@ -177,6 +235,11 @@ export interface PlatformOverviewKpis {
   activeDecisionScope: string;
   fuelPricesCount: number;
   healthyGatewaysCount: number;
+  totalGatewaysCount?: number;
+  dbStatus?: 'UP' | 'DOWN';
+  dbPort?: number;
+  demoTenantsCount?: number;
+  demoVehiclesCount?: number;
   lastAuditAction?: string;
   lastAuditTimestamp?: string;
 }

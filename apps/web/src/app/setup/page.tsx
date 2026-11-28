@@ -90,7 +90,7 @@ export default function SetupPage() {
         window.dispatchEvent(new CustomEvent('auth:session-changed'));
       }
 
-      router.push('/');
+      router.push('/dashboard');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erreur lors de la validation du setup.';
       setError(msg);

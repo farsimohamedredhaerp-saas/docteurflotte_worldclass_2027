@@ -18,6 +18,18 @@ import {
   IconFuel,
   IconFileText,
 } from '../navigation/TechIcons';
+import {
+  buildBepPayload,
+  buildCsisPayload,
+  buildHwfaPayload,
+  buildKmsoPayload,
+  buildSesPayload,
+  type BepScenario,
+  type CsisScenario,
+  type HwfaScenario,
+  type KmsoScenario,
+  type SesScenario,
+} from './breakthroughPayloads';
 
 type InnovationKey = 'HWFA' | 'SES_UEB' | 'KMSO' | 'BEP_VCO' | 'CSIS';
 
@@ -33,11 +45,11 @@ export function BreakthroughInnovationsPanel() {
   const [csisResult, setCsisResult] = useState<CrankingCompressionResult | null>(null);
 
   // Scénarios de test
-  const [hwfaScenario, setHwfaScenario] = useState<'EXCAVATION_REELLE' | 'RALENTI_FORCÉ_FRAUDE'>('RALENTI_FORCÉ_FRAUDE');
-  const [sesScenario, setSesScenario] = useState<'CONFORME' | 'EMULATEUR_PIRATE' | 'EAU_PURE'>('EMULATEUR_PIRATE');
-  const [kmsoScenario, setKmsoScenario] = useState<'NOMINAL' | 'SOUS_GONFLE_CRITIQUE'>('SOUS_GONFLE_CRITIQUE');
-  const [bepScenario, setBepScenario] = useState<'BONNE_CONDUITE_VOITH' | 'SURCHAUFFE_FREINS_PIED'>('SURCHAUFFE_FREINS_PIED');
-  const [csisScenario, setCsisScenario] = useState<'MOTEUR_NEUF' | 'CYLINDRE_4_FUITE'>('CYLINDRE_4_FUITE');
+  const [hwfaScenario, setHwfaScenario] = useState<HwfaScenario>('RALENTI_FORCÉ_FRAUDE');
+  const [sesScenario, setSesScenario] = useState<SesScenario>('EMULATEUR_PIRATE');
+  const [kmsoScenario, setKmsoScenario] = useState<KmsoScenario>('SOUS_GONFLE_CRITIQUE');
+  const [bepScenario, setBepScenario] = useState<BepScenario>('SURCHAUFFE_FREINS_PIED');
+  const [csisScenario, setCsisScenario] = useState<CsisScenario>('CYLINDRE_4_FUITE');
 
   const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -46,171 +58,38 @@ export function BreakthroughInnovationsPanel() {
     setIsRunning(true);
     try {
       if (activeTab === 'HWFA') {
-        const payload = hwfaScenario === 'EXCAVATION_REELLE'
-          ? {
-              engineRpm: 1800,
-              actualTorquePct: 84.0,
-              fuelRateLh: 29.0,
-              coolantTempC: 88.0,
-              hydraulicTempC: 69.0,
-              boostPressureKpa: 165.0,
-              groundSpeedKmh: 0.0,
-              durationSeconds: 3600,
-              nominalMaxTorqueNm: 1650,
-              nominalPowerKw: 230,
-            }
-          : {
-              engineRpm: 1200,
-              actualTorquePct: 18.0,
-              fuelRateLh: 12.0,
-              coolantTempC: 83.0,
-              hydraulicTempC: 51.0,
-              boostPressureKpa: 22.0,
-              groundSpeedKmh: 0.0,
-              durationSeconds: 7200, // 2h de ralenti forcé
-              nominalMaxTorqueNm: 1650,
-              nominalPowerKw: 230,
-              hourlyRentalRateDzd: 6500,
-            };
-
         const res = await fetch(`${API_URL}/api/v1/fleet-intelligence/breakthrough/evaluate-hydraulic-work`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(buildHwfaPayload(hwfaScenario)),
         });
         if (res.ok) setHwfaResult(await res.json());
       } else if (activeTab === 'SES_UEB') {
-        const payload = sesScenario === 'CONFORME'
-          ? {
-              exhaustTempInC: 320.0,
-              scrTempInC: 315.0,
-              scrTempOutC: 313.9,
-              defDosingRateGh: 550.0,
-              defTankLevelPct: 75.0,
-              defConcentrationPct: 32.5,
-              fuelRateLh: 26.0,
-              engineRpm: 1450,
-              boostPressureKpa: 140.0,
-              intakeTempC: 38.0,
-              engineDisplacementLiters: 12.8,
-            }
-          : sesScenario === 'EMULATEUR_PIRATE'
-          ? {
-              exhaustTempInC: 340.0,
-              scrTempInC: 338.0,
-              scrTempOutC: 337.8, // Pas de chute endothermique
-              defDosingRateGh: 620.0, // Prétend injecter 620 g/h
-              defTankLevelPct: 60.0,
-              defConcentrationPct: 32.5,
-              fuelRateLh: 28.0,
-              engineRpm: 1500,
-              boostPressureKpa: 155.0,
-              intakeTempC: 40.0,
-              engineDisplacementLiters: 12.8,
-            }
-          : {
-              // EAU PURE
-              exhaustTempInC: 330.0,
-              scrTempInC: 325.0,
-              scrTempOutC: 321.0, // Chute thermique de vaporisation d'eau sans thermolyse
-              defDosingRateGh: 580.0,
-              defTankLevelPct: 70.0,
-              defConcentrationPct: 0.0, // Eau pure
-              fuelRateLh: 27.0,
-              engineRpm: 1480,
-              boostPressureKpa: 145.0,
-              intakeTempC: 39.0,
-              engineDisplacementLiters: 12.8,
-            };
-
         const res = await fetch(`${API_URL}/api/v1/fleet-intelligence/breakthrough/evaluate-scr-adblue`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(buildSesPayload(sesScenario)),
         });
         if (res.ok) setSesResult(await res.json());
       } else if (activeTab === 'KMSO') {
-        const payload = kmsoScenario === 'SOUS_GONFLE_CRITIQUE'
-          ? {
-              wheelSpeedFrontLeftKmh: 85.0,
-              wheelSpeedFrontRightKmh: 85.0,
-              wheelSpeedRearLeftKmh: 86.4, // +1.6% de survitesse angulaire (rayon écrasé)
-              wheelSpeedRearRightKmh: 85.0,
-              yawRateDegS: 0.0, // En ligne droite
-              steeringAngleDeg: 0.0,
-              lateralAccelG: 0.0,
-              tireNominalRadiusMm: 535.0,
-              nominalPressureBar: 8.5,
-            }
-          : {
-              wheelSpeedFrontLeftKmh: 85.0,
-              wheelSpeedFrontRightKmh: 85.0,
-              wheelSpeedRearLeftKmh: 85.1,
-              wheelSpeedRearRightKmh: 85.0,
-              yawRateDegS: 0.0,
-              steeringAngleDeg: 0.0,
-              lateralAccelG: 0.0,
-              tireNominalRadiusMm: 535.0,
-              nominalPressureBar: 8.5,
-            };
-
         const res = await fetch(`${API_URL}/api/v1/fleet-intelligence/breakthrough/evaluate-kinematic-slip`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(buildKmsoPayload(kmsoScenario)),
         });
         if (res.ok) setKmsoResult(await res.json());
       } else if (activeTab === 'BEP_VCO') {
-        const payload = bepScenario === 'SURCHAUFFE_FREINS_PIED'
-          ? {
-              totalVehicleMassKg: 44000,
-              roadSlopePct: -7.0, // Descente Chiffa
-              groundSpeedKmh: 65.0,
-              brakingDurationSeconds: 180, // 3 minutes en descente continue
-              brakePressureBar: 4.5, // Fort appui au pied continu
-              retarderTorquePct: 5.0, // Retarder quasiment inactif
-              ambientTempC: 38.0,
-            }
-          : {
-              totalVehicleMassKg: 44000,
-              roadSlopePct: -7.0,
-              groundSpeedKmh: 65.0,
-              brakingDurationSeconds: 180,
-              brakePressureBar: 0.0, // Pied levé des freins
-              retarderTorquePct: 85.0, // 85% d'effort sur Voith
-              ambientTempC: 38.0,
-            };
-
         const res = await fetch(`${API_URL}/api/v1/fleet-intelligence/breakthrough/evaluate-brake-energy`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(buildBepPayload(bepScenario)),
         });
         if (res.ok) setBepResult(await res.json());
       } else if (activeTab === 'CSIS') {
-        // Profils de tension ADC 250 Hz (12 cylindrées échantillonnées)
-        const voltageCyl4Fault = [
-          23.5, 17.8, 22.9, 17.6, 22.8, 17.7,
-          23.2, 21.4, // Creux cylindre #4 très faible (fuite de compression)
-          22.9, 17.6, 23.0, 17.7
-        ];
-        const voltageNominal = [
-          23.5, 17.8, 23.0, 17.6, 22.8, 17.7,
-          23.1, 17.6, 22.9, 17.5, 23.0, 17.6
-        ];
-
-        const payload = {
-          crankingVoltageSamples: csisScenario === 'CYLINDRE_4_FUITE' ? voltageCyl4Fault : voltageNominal,
-          sampleRateHz: 250,
-          numberOfCylinders: 6,
-          nominalBatteryVoltage: 24.0,
-          batterySohPct: 92.0,
-        };
-
         const res = await fetch(`${API_URL}/api/v1/fleet-intelligence/breakthrough/evaluate-cranking-compression`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(buildCsisPayload(csisScenario)),
         });
         if (res.ok) setCsisResult(await res.json());
       }

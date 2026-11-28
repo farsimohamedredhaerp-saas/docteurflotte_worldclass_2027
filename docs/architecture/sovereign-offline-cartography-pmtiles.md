@@ -174,3 +174,19 @@ LIMIT 1;
 - Débit supporté : 2 500+ résolutions d'adresses/seconde sur une seule instance PostgreSQL locale
 - Coût marginal : 0,00 DZD
 - Confidentialité : 100 % intra-Algérie conforme Loi 18-07.
+
+---
+
+## 7. Routage Topographique Souverain (Valhalla Auto-Hébergé)
+
+La couche de rendu cartographique (PMTiles) est complétée par le moteur de calcul topographique **Valhalla auto-hébergé** (port 8002) pour le calcul de :
+1. **La distance routière réelle** sur le graphe physique OpenStreetMap Algérie (`algeria-latest.osm.pbf`).
+2. **Le vecteur de dénivelé et de profil de pente 3D** ($\Delta h_{\text{net}}$, $\Delta h_{\text{montée}}$, $\Delta h_{\text{descente}}$, gradient longitudinal).
+3. **La réconciliation odométrique déterministe** (Mode 0 Naftal Pass et DVIR, `RULE_A03_ODOMETER_CHECK`).
+4. **La compensation physique anti-faux positifs** du ballottement carburant (`RULE_T01_CUSUM`) et de l'usure énergétique des freins (modèle d'Archard sur les déclivités de l'Atlas).
+5. **Le respect des corridors réglementaires et restrictions HAZMAT / tonnage**.
+
+> [!TIP]
+> Pour la spécification complète de l'algorithme, les équations physiques, la configuration Docker et les contrôles anti-fraude, consulter le guide dédié :  
+> [`docs/architecture/sovereign-valhalla-topographic-routing.md`](file:///e:/docteurflotte_2027_world_class/docs/architecture/sovereign-valhalla-topographic-routing.md).
+

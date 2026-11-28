@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import { PartWarehouse, PartStockLevel } from '@docteurflotte/contracts';
 
 interface WarehouseRow {
@@ -45,35 +45,39 @@ export class PartsWarehouseService {
       throw new BadRequestException('Le code Wilaya doit être compris entre 1 et 58 (Nomenclature Algérie).');
     }
 
-    const checkRes = await this.db.query(
-      `SELECT id FROM parts_warehouses WHERE tenant_id = $1 AND code = $2`,
-      [tenantId, dto.code.trim().toUpperCase()],
-    );
-    if (checkRes.rows.length > 0) {
-      throw new BadRequestException(`Le dépôt de code ${dto.code} existe déjà pour cette organisation.`);
-    }
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      const checkRes = await client.query(
+        `SELECT id FROM parts_warehouses WHERE tenant_id = $1 AND code = $2`,
+        [tenantId, dto.code.trim().toUpperCase()],
+      );
+      if (checkRes.rows.length > 0) {
+        throw new BadRequestException(`Le dépôt de code ${dto.code} existe déjà pour cette organisation.`);
+      }
 
-    const insertSql = `
-      INSERT INTO parts_warehouses (tenant_id, code, name, wilaya_code, address, manager_name, is_active)
-      VALUES ($1, $2, $3, $4, $5, $6, TRUE)
-      RETURNING *
-    `;
-    const res = await this.db.query<WarehouseRow>(insertSql, [
-      tenantId,
-      dto.code.trim().toUpperCase(),
-      dto.name.trim(),
-      dto.wilayaCode,
-      dto.address || null,
-      dto.managerName || null,
-    ]);
+      const insertSql = `
+        INSERT INTO parts_warehouses (tenant_id, code, name, wilaya_code, address, manager_name, is_active)
+        VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+        RETURNING *
+      `;
+      const res = await client.query<WarehouseRow>(insertSql, [
+        tenantId,
+        dto.code.trim().toUpperCase(),
+        dto.name.trim(),
+        dto.wilayaCode,
+        dto.address || null,
+        dto.managerName || null,
+      ]);
 
-    return this.mapWarehouse(res.rows[0]);
+      return this.mapWarehouse(res.rows[0]);
+    });
   }
 
   async listWarehouses(tenantId: string): Promise<PartWarehouse[]> {
-    const res = await this.db.query<WarehouseRow>(
-      `SELECT * FROM parts_warehouses WHERE tenant_id = $1 AND is_active = TRUE ORDER BY code ASC`,
-      [tenantId],
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<WarehouseRow>(
+        `SELECT * FROM parts_warehouses WHERE tenant_id = $1 AND is_active = TRUE ORDER BY code ASC`,
+        [tenantId],
+      ),
     );
     return res.rows.map((r) => this.mapWarehouse(r));
   }
@@ -93,7 +97,9 @@ export class PartsWarehouseService {
     }
     sql += ` ORDER BY p.designation ASC`;
 
-    const res = await this.db.query<StockLevelRow>(sql, params);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<StockLevelRow>(sql, params),
+    );
     return res.rows.map((r) => this.mapStockLevel(r));
   }
 
@@ -105,43 +111,45 @@ export class PartsWarehouseService {
       throw new BadRequestException('L’article et le dépôt sont obligatoires.');
     }
 
-    // 1. Vérification part & warehouse
-    const partRes = await this.db.query(`SELECT id FROM parts_inventory WHERE id = $1 AND tenant_id = $2`, [dto.partId, tenantId]);
-    if (partRes.rows.length === 0) throw new NotFoundException('Article introuvable');
-    const whRes = await this.db.query(`SELECT id FROM parts_warehouses WHERE id = $1 AND tenant_id = $2`, [dto.warehouseId, tenantId]);
-    if (whRes.rows.length === 0) throw new NotFoundException('Dépôt introuvable');
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      // 1. Vérification part & warehouse
+      const partRes = await client.query(`SELECT id FROM parts_inventory WHERE id = $1 AND tenant_id = $2`, [dto.partId, tenantId]);
+      if (partRes.rows.length === 0) throw new NotFoundException('Article introuvable');
+      const whRes = await client.query(`SELECT id FROM parts_warehouses WHERE id = $1 AND tenant_id = $2`, [dto.warehouseId, tenantId]);
+      if (whRes.rows.length === 0) throw new NotFoundException('Dépôt introuvable');
 
-    // 2. Upsert stock level
-    const upsertSql = `
-      INSERT INTO parts_stock_levels (
-        tenant_id, part_id, warehouse_id, quantity_on_hand, quantity_reserved, reorder_point, location_bin
-      ) VALUES ($1, $2, $3, GREATEST(0, $4), 0, 5, $5)
-      ON CONFLICT (tenant_id, part_id, warehouse_id)
-      DO UPDATE SET
-        quantity_on_hand = GREATEST(0, parts_stock_levels.quantity_on_hand + EXCLUDED.quantity_on_hand),
-        location_bin = COALESCE(EXCLUDED.location_bin, parts_stock_levels.location_bin),
-        updated_at = NOW()
-      RETURNING *
-    `;
-    const res = await this.db.query<StockLevelRow>(upsertSql, [
-      tenantId,
-      dto.partId,
-      dto.warehouseId,
-      dto.quantityAdjustment,
-      dto.locationBin || null,
-    ]);
+      // 2. Upsert stock level
+      const upsertSql = `
+        INSERT INTO parts_stock_levels (
+          tenant_id, part_id, warehouse_id, quantity_on_hand, quantity_reserved, reorder_point, location_bin
+        ) VALUES ($1, $2, $3, GREATEST(0, $4), 0, 5, $5)
+        ON CONFLICT (tenant_id, part_id, warehouse_id)
+        DO UPDATE SET
+          quantity_on_hand = GREATEST(0, parts_stock_levels.quantity_on_hand + EXCLUDED.quantity_on_hand),
+          location_bin = COALESCE(EXCLUDED.location_bin, parts_stock_levels.location_bin),
+          updated_at = NOW()
+        RETURNING *
+      `;
+      const res = await client.query<StockLevelRow>(upsertSql, [
+        tenantId,
+        dto.partId,
+        dto.warehouseId,
+        dto.quantityAdjustment,
+        dto.locationBin || null,
+      ]);
 
-    // 3. Recalcul total stock sur parts_inventory
-    await this.db.query(
-      `UPDATE parts_inventory
-       SET total_quantity_in_stock = (
-         SELECT COALESCE(SUM(quantity_on_hand), 0) FROM parts_stock_levels WHERE part_id = $1 AND tenant_id = $2
-       ), updated_at = NOW()
-       WHERE id = $1 AND tenant_id = $2`,
-      [dto.partId, tenantId],
-    );
+      // 3. Recalcul total stock sur parts_inventory
+      await client.query(
+        `UPDATE parts_inventory
+         SET total_quantity_in_stock = (
+           SELECT COALESCE(SUM(quantity_on_hand), 0) FROM parts_stock_levels WHERE part_id = $1 AND tenant_id = $2
+         ), updated_at = NOW()
+         WHERE id = $1 AND tenant_id = $2`,
+        [dto.partId, tenantId],
+      );
 
-    return this.mapStockLevel(res.rows[0]);
+      return this.mapStockLevel(res.rows[0]);
+    });
   }
 
   private mapWarehouse(r: WarehouseRow): PartWarehouse {

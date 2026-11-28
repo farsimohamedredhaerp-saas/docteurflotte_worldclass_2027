@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import {
   AssetRentalCheckInOut,
   CreateRentalCheckInOutDto,
@@ -47,105 +47,107 @@ export class RentalCheckInOutService {
       throw new BadRequestException('La signature numérique du client est obligatoire pour le scellement du PV.');
     }
 
-    // 1. Contrat
-    const contractRes = await this.db.query<{
-      id: string;
-      asset_id: string;
-      status: RentalContractStatus;
-      start_date: string;
-    }>(
-      `SELECT id, asset_id, status, start_date FROM asset_rental_contracts WHERE tenant_id = $1 AND id = $2`,
-      [tenantId, dto.contractId],
-    );
-    if (contractRes.rows.length === 0) {
-      throw new NotFoundException(`Contrat introuvable: ${dto.contractId}`);
-    }
-    const contract = contractRes.rows[0];
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      // 1. Contrat
+      const contractRes = await client.query<{
+        id: string;
+        asset_id: string;
+        status: RentalContractStatus;
+        start_date: string;
+      }>(
+        `SELECT id, asset_id, status, start_date FROM asset_rental_contracts WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, dto.contractId],
+      );
+      if (contractRes.rows.length === 0) {
+        throw new NotFoundException(`Contrat introuvable: ${dto.contractId}`);
+      }
+      const contract = contractRes.rows[0];
 
-    // 2. Contrôles spécifiques au type
-    if (dto.type === CheckInOutType.CHECK_OUT) {
-      const existingOut = await this.db.query(
-        `SELECT id FROM asset_rental_check_ins_outs WHERE tenant_id = $1 AND contract_id = $2 AND type = 'CHECK_OUT'`,
-        [tenantId, dto.contractId],
-      );
-      if (existingOut.rows.length > 0) {
-        throw new BadRequestException('Un état des lieux de départ (Check-Out) existe déjà pour ce contrat.');
+      // 2. Contrôles spécifiques au type
+      if (dto.type === CheckInOutType.CHECK_OUT) {
+        const existingOut = await client.query(
+          `SELECT id FROM asset_rental_check_ins_outs WHERE tenant_id = $1 AND contract_id = $2 AND type = 'CHECK_OUT'`,
+          [tenantId, dto.contractId],
+        );
+        if (existingOut.rows.length > 0) {
+          throw new BadRequestException('Un état des lieux de départ (Check-Out) existe déjà pour ce contrat.');
+        }
+      } else if (dto.type === CheckInOutType.CHECK_IN) {
+        const checkOutRes = await client.query<CheckInOutRow>(
+          `SELECT meter_value FROM asset_rental_check_ins_outs 
+           WHERE tenant_id = $1 AND contract_id = $2 AND type = 'CHECK_OUT'`,
+          [tenantId, dto.contractId],
+        );
+        if (checkOutRes.rows.length === 0) {
+          throw new BadRequestException('Impossible d’effectuer un Check-In sans Check-Out préalable.');
+        }
+        const departureMeter = Number(checkOutRes.rows[0].meter_value);
+        if (dto.meterValue < departureMeter) {
+          throw new BadRequestException(
+            `Compteur de retour incohérent (${dto.meterValue}) inférieur au compteur de départ (${departureMeter}).`,
+          );
+        }
       }
-    } else if (dto.type === CheckInOutType.CHECK_IN) {
-      const checkOutRes = await this.db.query<CheckInOutRow>(
-        `SELECT meter_value FROM asset_rental_check_ins_outs 
-         WHERE tenant_id = $1 AND contract_id = $2 AND type = 'CHECK_OUT'`,
-        [tenantId, dto.contractId],
-      );
-      if (checkOutRes.rows.length === 0) {
-        throw new BadRequestException('Impossible d’effectuer un Check-In sans Check-Out préalable.');
-      }
-      const departureMeter = Number(checkOutRes.rows[0].meter_value);
-      if (dto.meterValue < departureMeter) {
-        throw new BadRequestException(
-          `Compteur de retour incohérent (${dto.meterValue}) inférieur au compteur de départ (${departureMeter}).`,
+
+      // 3. Calcul scellé cryptographique SHA-256 du PV d'état des lieux
+      const canonicalPayload = JSON.stringify({
+        tenantId,
+        contractId: dto.contractId,
+        assetId: contract.asset_id,
+        type: dto.type,
+        customerSignatoryName: dto.customerSignatoryName,
+        meterValue: dto.meterValue,
+        fuelLevelQuarter: dto.fuelLevelQuarter,
+        cleanlinessState: dto.cleanlinessState,
+        damagesNotes: dto.damagesNotes || '',
+        accessoriesPresent: dto.accessoriesPresent || {},
+        performedAt: new Date().toISOString().substring(0, 10),
+      });
+      const sha256Proof = createHash('sha256').update(canonicalPayload).digest('hex');
+
+      // 4. Insertion
+      const insertSql = `
+        INSERT INTO asset_rental_check_ins_outs (
+          tenant_id, contract_id, asset_id, type, performed_by, customer_signatory_name,
+          meter_value, fuel_level_quarter, cleanliness_state, accessories_present,
+          damages_notes, photos_urls, signature_svg, sha256_proof
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        RETURNING *
+      `;
+      const params = [
+        tenantId,
+        dto.contractId,
+        contract.asset_id,
+        dto.type,
+        performedBy,
+        dto.customerSignatoryName,
+        dto.meterValue,
+        dto.fuelLevelQuarter,
+        dto.cleanlinessState,
+        JSON.stringify(dto.accessoriesPresent || {}),
+        dto.damagesNotes || null,
+        JSON.stringify(dto.photosUrls || []),
+        dto.signatureSvg,
+        sha256Proof,
+      ];
+
+      const res = await client.query<CheckInOutRow>(insertSql, params);
+
+      // 5. Mise à jour de l'état du contrat
+      if (dto.type === CheckInOutType.CHECK_OUT) {
+        await client.query(
+          `UPDATE asset_rental_contracts SET status = 'ACTIVE', updated_at = NOW() WHERE id = $1 AND tenant_id = $2`,
+          [dto.contractId, tenantId],
+        );
+      } else if (dto.type === CheckInOutType.CHECK_IN) {
+        await client.query(
+          `UPDATE asset_rental_contracts SET status = 'RETURNED', actual_return_date = CURRENT_DATE, updated_at = NOW() WHERE id = $1 AND tenant_id = $2`,
+          [dto.contractId, tenantId],
         );
       }
-    }
 
-    // 3. Calcul scellé cryptographique SHA-256 du PV d'état des lieux
-    const canonicalPayload = JSON.stringify({
-      tenantId,
-      contractId: dto.contractId,
-      assetId: contract.asset_id,
-      type: dto.type,
-      customerSignatoryName: dto.customerSignatoryName,
-      meterValue: dto.meterValue,
-      fuelLevelQuarter: dto.fuelLevelQuarter,
-      cleanlinessState: dto.cleanlinessState,
-      damagesNotes: dto.damagesNotes || '',
-      accessoriesPresent: dto.accessoriesPresent || {},
-      performedAt: new Date().toISOString().substring(0, 10),
+      return this.mapRow(res.rows[0]);
     });
-    const sha256Proof = createHash('sha256').update(canonicalPayload).digest('hex');
-
-    // 4. Insertion
-    const insertSql = `
-      INSERT INTO asset_rental_check_ins_outs (
-        tenant_id, contract_id, asset_id, type, performed_by, customer_signatory_name,
-        meter_value, fuel_level_quarter, cleanliness_state, accessories_present,
-        damages_notes, photos_urls, signature_svg, sha256_proof
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-      RETURNING *
-    `;
-    const params = [
-      tenantId,
-      dto.contractId,
-      contract.asset_id,
-      dto.type,
-      performedBy,
-      dto.customerSignatoryName,
-      dto.meterValue,
-      dto.fuelLevelQuarter,
-      dto.cleanlinessState,
-      JSON.stringify(dto.accessoriesPresent || {}),
-      dto.damagesNotes || null,
-      JSON.stringify(dto.photosUrls || []),
-      dto.signatureSvg,
-      sha256Proof,
-    ];
-
-    const res = await this.db.query<CheckInOutRow>(insertSql, params);
-
-    // 5. Mise à jour de l'état du contrat
-    if (dto.type === CheckInOutType.CHECK_OUT) {
-      await this.db.query(
-        `UPDATE asset_rental_contracts SET status = 'ACTIVE', updated_at = NOW() WHERE id = $1`,
-        [dto.contractId],
-      );
-    } else if (dto.type === CheckInOutType.CHECK_IN) {
-      await this.db.query(
-        `UPDATE asset_rental_contracts SET status = 'RETURNED', actual_return_date = CURRENT_DATE, updated_at = NOW() WHERE id = $1`,
-        [dto.contractId],
-      );
-    }
-
-    return this.mapRow(res.rows[0]);
   }
 
   async listCheckInOuts(tenantId: string, contractId?: string): Promise<AssetRentalCheckInOut[]> {
@@ -156,7 +158,9 @@ export class RentalCheckInOutService {
       params.push(contractId);
     }
     sql += ` ORDER BY performed_at ASC`;
-    const res = await this.db.query<CheckInOutRow>(sql, params);
+    const res = await runInTenantContext(this.db, tenantId, (client) =>
+      client.query<CheckInOutRow>(sql, params),
+    );
     return res.rows.map((r) => this.mapRow(r));
   }
 
