@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Post,
   Query,
@@ -10,6 +11,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { DecisionsService, DecisionActor } from './decisions.service';
+import {
+  SignalRuleEvaluationResult,
+  SignalRuleExecutionRecord,
+  SignalRuleExecutionService,
+} from './services/signal-rule-execution.service';
+import { ACTIVE_RULES, RULE_MANIFEST, RuleManifestEntry } from './rule-manifest';
 import { JwtAuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -26,7 +33,10 @@ import {
 @Controller('decisions')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class DecisionsController {
-  constructor(private readonly decisionsService: DecisionsService) {}
+  constructor(
+    private readonly decisionsService: DecisionsService,
+    @Optional() private readonly ruleExecutionService?: SignalRuleExecutionService,
+  ) {}
 
   private extractActor(req: AuthenticatedRequest): DecisionActor {
     if (!req.tenantId || !req.user?.sub) {
@@ -45,6 +55,39 @@ export class DecisionsController {
     @Query('status') status?: DecisionStatus,
   ): Promise<DecisionRecommendation[]> {
     return this.decisionsService.listDecisions(req.tenantId, status);
+  }
+
+  @Get('rule-manifest')
+  getRuleManifest(@Query('status') status?: 'active' | 'planned' | 'deprecated'): {
+    total: number;
+    activeCount: number;
+    rules: readonly RuleManifestEntry[];
+  } {
+    const rules = status ? RULE_MANIFEST.filter((r) => r.status === status) : RULE_MANIFEST;
+    return {
+      total: rules.length,
+      activeCount: ACTIVE_RULES.length,
+      rules,
+    };
+  }
+
+  @Get('rule-executions')
+  async listRuleExecutions(
+    @Req() req: AuthenticatedRequest,
+    @Query('ruleId') ruleId?: string,
+    @Query('assetId') assetId?: string,
+    @Query('evaluationResult') evaluationResult?: SignalRuleEvaluationResult,
+    @Query('limit') limit?: string,
+  ): Promise<SignalRuleExecutionRecord[]> {
+    if (!this.ruleExecutionService) {
+      return [];
+    }
+    return this.ruleExecutionService.listExecutions(req.tenantId, {
+      ruleId,
+      assetId,
+      evaluationResult,
+      limit: limit ? parseInt(limit, 10) : 50,
+    });
   }
 
   @Post('evaluate')

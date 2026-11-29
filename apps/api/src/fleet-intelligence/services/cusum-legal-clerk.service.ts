@@ -12,6 +12,9 @@ import { ValhallaClientService } from '../../routing/valhalla-client.service';
 import { DatabaseService, runInSystemContext, runInTenantContext } from '../../database/database.service';
 import { OperationalEvidenceService } from '../../evidence/operational-evidence.service';
 import { EvidenceLevel } from '../../decisions/decisions.service';
+import { getRuleMetadata } from '../../decisions/rule-manifest';
+import { SignalRuleExecutionService } from '../../decisions/services/signal-rule-execution.service';
+import { EngineRulesConfigService } from '../../engine-rules/engine-rules.service';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SYSTEM_CUSUM_TENANT_FALLBACK = '00000000-0000-0000-0000-000000000000';
@@ -75,6 +78,8 @@ export class CusumLegalClerkService {
     @Optional() private readonly valhallaClient?: ValhallaClientService,
     @Optional() private readonly db?: DatabaseService,
     @Optional() private readonly evidenceService?: OperationalEvidenceService,
+    @Optional() private readonly ruleExecutionService?: SignalRuleExecutionService,
+    @Optional() private readonly engineRules?: EngineRulesConfigService,
   ) {
     const envSecret = process.env.CUSUM_HMAC_SECRET?.trim();
     if (process.env.NODE_ENV === 'production' && !envSecret) {
@@ -89,6 +94,156 @@ export class CusumLegalClerkService {
     if (this.db) return false;
     if (process.env.JEST_WORKER_ID !== undefined) return true;
     throw new Error('DatabaseService est requis pour CusumLegalClerkService hors environnement Jest.');
+  }
+
+  /**
+   * Évaluation CUSUM continue sur trame télémétrie persistée (zéro état RAM-only).
+   * Lit la fenêtre des 5 derniers relevés carburant en base (`telemetry_events`),
+   * applique les paramètres configurables `RULE_T01_CUSUM` et déclenche
+   * `generateAuditReport()` si un siphonnage ou piquage lent est détecté.
+   */
+  async evaluateTelemetryFuelFrame(
+    tenantId: string,
+    frame: {
+      eventId?: string;
+      vehicleId: string;
+      vehiclePlate?: string;
+      time: string;
+      latitude: number;
+      longitude: number;
+      speedKmh: number;
+      engineRpm: number | null;
+      ignitionOn: boolean;
+      fuelLevelPct: number | null;
+      fuelUsedTotalL?: number | null;
+      tankCapacityLiters?: number;
+    },
+  ): Promise<BilingualLegalAuditReport | null> {
+    if (
+      !UUID_REGEX.test(tenantId) ||
+      !UUID_REGEX.test(frame.vehicleId) ||
+      frame.fuelLevelPct === null ||
+      frame.fuelLevelPct === undefined ||
+      !Number.isFinite(frame.fuelLevelPct)
+    ) {
+      return null;
+    }
+
+    if (!this.db) {
+      return null;
+    }
+
+    const cusumParams = this.engineRules
+      ? await this.engineRules.getTelematicsCusumParams(tenantId).catch(() => ({
+          fuelThermalExpansionCoeff: 0.00083,
+          cusumSensitivityKLiters: 3.5,
+          cusumThresholdHLiters: 15.0,
+          topographicPitchToleranceDeg: 2.5,
+        }))
+      : {
+          fuelThermalExpansionCoeff: 0.00083,
+          cusumSensitivityKLiters: 3.5,
+          cusumThresholdHLiters: 15.0,
+          topographicPitchToleranceDeg: 2.5,
+        };
+
+    const windowData = await runInTenantContext(this.db, tenantId, async (client) => {
+      const historyRes = await client.query<{ fuel_level_pct: number | string; time: string }>(
+        `SELECT fuel_level_pct, time
+         FROM telemetry_events
+         WHERE tenant_id = $1::uuid
+           AND vehicle_id = $2::uuid
+           AND fuel_level_pct IS NOT NULL
+         ORDER BY time DESC
+         LIMIT 5`,
+        [tenantId, frame.vehicleId],
+      );
+      return historyRes.rows.reverse();
+    });
+
+    const capacity = frame.tankCapacityLiters ?? 400;
+    const rawLevelsLiters = windowData
+      .map((r) => Number(((Number(r.fuel_level_pct) / 100) * capacity).toFixed(2)))
+      .filter((v) => Number.isFinite(v));
+
+    if (rawLevelsLiters.length < 2) {
+      return null;
+    }
+
+    const cusumCheck = detectFuelTheftCusum({
+      fuelTankCapacityLiters: capacity,
+      rawLevelsLiters,
+      canConsumedLitersTotal: frame.fuelUsedTotalL ?? undefined,
+      ignitionOn: frame.ignitionOn,
+      vehicleSpeedKmh: frame.speedKmh,
+    });
+
+    const netDropLiters = Math.max(
+      0,
+      Number((rawLevelsLiters[0] - rawLevelsLiters[rawLevelsLiters.length - 1]).toFixed(2)),
+    );
+
+    if (cusumCheck.theftDetected) {
+      return this.generateAuditReport(
+        {
+          eventId: frame.eventId || `EVT-CUSUM-STREAM-${frame.vehicleId.slice(0, 8)}-${Date.now()}`,
+          vehicleId: frame.vehicleId,
+          vehiclePlate: frame.vehiclePlate || frame.vehicleId.slice(0, 8).toUpperCase(),
+          timestamp: frame.time,
+          location: {
+            latitude: frame.latitude,
+            longitude: frame.longitude,
+            wilayaCode: 16,
+            wilayaName: 'Zone Télémétrie',
+            roadName: 'Flux CAN/GNSS Continu',
+          },
+          telemetry: {
+            speedKmh: frame.speedKmh,
+            engineRpm: frame.engineRpm ?? 0,
+            ignitionOn: frame.ignitionOn,
+            durationStationarySeconds: frame.speedKmh < 1 ? 300 : 0,
+            canConsumedLitersTotal: frame.fuelUsedTotalL ?? undefined,
+          },
+          fuelReading: {
+            tankCapacityLiters: capacity,
+            rawLevelsLiters,
+          },
+          context: {
+            nearestNaftalStationKm: 5,
+            hasLegitimateFuelReceipt: false,
+          },
+        },
+        tenantId,
+      );
+    }
+
+    if (this.ruleExecutionService && netDropLiters >= cusumParams.cusumSensitivityKLiters) {
+      const ruleMeta = getRuleMetadata('RULE_T01_CUSUM');
+      await this.ruleExecutionService
+        .recordExecution({
+          tenantId,
+          ruleId: ruleMeta.id,
+          assetId: frame.vehicleId,
+          sourceEventRef: frame.eventId || `TELEM-FUEL-${frame.vehicleId}-${frame.time}`,
+          inputMetrics: {
+            rawLevelsLiters,
+            netDropLiters,
+            cusumScore: cusumCheck.cusumCumulativeScore,
+            speedKmh: frame.speedKmh,
+            ignitionOn: frame.ignitionOn,
+          },
+          evaluationResult: 'NO_SIGNAL',
+          explanationFr: `Variation carburant de ${netDropLiters} L sous le seuil CUSUM (${cusumParams.cusumThresholdHLiters} L).`,
+          configSnapshot: {
+            ...cusumParams,
+            tankCapacityLiters: capacity,
+            ruleVersion: ruleMeta.version,
+          },
+        })
+        .catch(() => null);
+    }
+
+    return null;
   }
 
   /**
@@ -300,10 +455,11 @@ export class CusumLegalClerkService {
     if (tenantId && UUID_REGEX.test(tenantId)) {
       await runInTenantContext(this.db!, tenantId, async (client) => {
         await client.query(sql, params);
+        let recordedEvidenceId: string | undefined;
         if (this.evidenceService) {
           await client.query('SAVEPOINT sp_cusum_evidence');
           try {
-            await this.evidenceService.recordEvidence(
+            const ev = await this.evidenceService.recordEvidence(
               {
                 tenantId,
                 sourceType: 'CUSUM_REPORT',
@@ -333,10 +489,49 @@ export class CusumLegalClerkService {
               },
               client,
             );
+            recordedEvidenceId = ev?.id;
             await client.query('RELEASE SAVEPOINT sp_cusum_evidence');
           } catch {
             await client.query('ROLLBACK TO SAVEPOINT sp_cusum_evidence').catch(() => null);
           }
+        }
+
+        if (this.ruleExecutionService) {
+          const ruleMeta = getRuleMetadata('RULE_T01_CUSUM');
+          const signalTriggered = isTheft || isSlowBleed;
+          await this.ruleExecutionService.recordExecution(
+            {
+              tenantId,
+              ruleId: ruleMeta.id,
+              assetId: graph.vehicleId,
+              sourceEventRef: graph.eventId,
+              evidenceRefs: recordedEvidenceId
+                ? [
+                    {
+                      evidenceId: recordedEvidenceId,
+                      evidenceType: `CUSUM_${fullReport.qualification}`,
+                      level: EvidenceLevel.P2_DETERMINISTIC_PROOF,
+                    },
+                  ]
+                : [],
+              inputMetrics: {
+                rawDropLiters: graph.fuelData.rawDropLiters,
+                slopeCorrectionLiters: graph.fuelData.slopeCorrectionLiters,
+                correctedNetDropLiters: graph.fuelData.correctedNetDropLiters,
+                cusumScore: graph.fuelData.cusumScore,
+                roadGradePercent: graph.location.roadGradePercent,
+                qualification: fullReport.qualification,
+              },
+              evaluationResult: signalTriggered ? 'SIGNAL_EMITTED' : 'NO_SIGNAL',
+              explanationFr: `Audit CUSUM ${reportId} : ${fullReport.qualification} (statut ${status}, perte nette estimée ${graph.fuelData.directLossDzd} DZD).`,
+              configSnapshot: {
+                fuelPriceDzdPerLiter: graph.fuelData.fuelPriceDzdPerLiter,
+                tankCapacityLiters: graph.fuelData.tankCapacityLiters,
+                ruleVersion: ruleMeta.version,
+              },
+            },
+            client,
+          );
         }
       });
     } else {

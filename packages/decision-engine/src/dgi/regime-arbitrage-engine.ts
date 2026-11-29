@@ -85,9 +85,9 @@ export class RegimeArbitrageEngine {
     const aeCasnos = state.getParameterDecimal('CASNOS_FORFAIT_ANAE', '24000');
 
     const ifuPlafond = state.getParameterDecimal('IFU_CA_PLAFOND_GENERAL', '8000000');
-    const ifuRateGoods = state.getParameter<string>('IFU_TAUX_PRODUCTION_VENTE') || '0.05';
-    const ifuRateServices = state.getParameter<string>('IFU_TAUX_SERVICES') || '0.12';
-    const ifuMinGeneral = state.getParameter<string>('IFU_MINIMUM_GENERAL') || '30000';
+    const ifuRateGoods = state.getParameterDecimal('IFU_TAUX_PRODUCTION_VENTE', '0.05').toString();
+    const ifuRateServices = state.getParameterDecimal('IFU_TAUX_SERVICES', '0.12').toString();
+    const ifuMinGeneral = state.getParameterDecimal('IFU_MINIMUM_GENERAL', '30000').toString();
 
     const cnasGlobalRate = state.getParameterDecimal('CNAS_TAUX_GLOBAL', '0.345');
     const cnasEmployerRate = state.getParameterDecimal('CNAS_PART_EMPLOYEUR', '0.255');

@@ -1,5 +1,6 @@
 // Fichier : apps/api/src/decisions/services/proactive-anomaly-daemon.service.ts
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { SignalRuleExecutionService } from './signal-rule-execution.service';
 import { DatabaseService, runInTenantContext } from '../../database/database.service';
 
 export interface TelemetryDriftEvent {
@@ -42,7 +43,10 @@ export class ProactiveAnomalyDaemonService {
   private readonly logger = new Logger(ProactiveAnomalyDaemonService.name);
   public static readonly DEFAULT_COOLDOWN_HOURS = 72;
 
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly ruleExecutionService?: SignalRuleExecutionService,
+  ) {}
 
   /**
    * Vérifie si une anomalie identique est actuellement sous cooldown actif (72h)
@@ -126,6 +130,26 @@ export class ProactiveAnomalyDaemonService {
       this.logger.debug(
         `[Anti-Echo] Alerte supprimée pour ${drift.vehiclePlate} (${drift.anomalyType}) : Sous période de cooldown (72h) active.`,
       );
+      if (this.ruleExecutionService) {
+        await this.ruleExecutionService
+          .recordExecution({
+            tenantId,
+            ruleId: 'R15',
+            assetId: drift.vehicleId,
+            sourceEventRef: `DRIFT-${drift.vehiclePlate}-${drift.anomalyType}`,
+            inputMetrics: {
+              subsystem: drift.subsystem,
+              anomalyType: drift.anomalyType,
+              severity: drift.severity,
+            },
+            evaluationResult: 'COOLDOWN_SUPPRESSED',
+            explanationFr: `Alerte ${drift.anomalyType} supprimée par cooldown actif (${ProactiveAnomalyDaemonService.DEFAULT_COOLDOWN_HOURS}h).`,
+            configSnapshot: {
+              cooldownHours: ProactiveAnomalyDaemonService.DEFAULT_COOLDOWN_HOURS,
+            },
+          })
+          .catch(() => null);
+      }
       return {
         emitted: false,
         suppressionReason: 'ACTIVE_72H_COOLDOWN_IN_EFFECT',
@@ -176,6 +200,38 @@ export class ProactiveAnomalyDaemonService {
       cooldownUntil: cooldownDate.toISOString(),
       emittedAt: new Date().toISOString(),
     };
+
+    if (this.ruleExecutionService) {
+      const triggeredRuleId = drift.severity === 'CRITICAL' ? 'R1' : 'R15';
+      await this.ruleExecutionService
+        .recordExecution({
+          tenantId,
+          ruleId: triggeredRuleId,
+          assetId: drift.vehicleId,
+          sourceEventRef: `PROACTIVE-CARD-${cardId}`,
+          evidenceRefs: [
+            {
+              evidenceId: cardId,
+              evidenceType: `DRIFT_${drift.subsystem}`,
+              level: 'P2_DETERMINISTIC_PROOF',
+            },
+          ],
+          inputMetrics: {
+            metricName: drift.evidence.metricName,
+            baselineValue: drift.evidence.baselineValue,
+            currentValue: drift.evidence.currentValue,
+            driftDelta: drift.evidence.driftDelta,
+            severity: drift.severity,
+          },
+          evaluationResult: 'SIGNAL_EMITTED',
+          explanationFr: drift.evidence.explanation,
+          configSnapshot: {
+            cooldownHours: ProactiveAnomalyDaemonService.DEFAULT_COOLDOWN_HOURS,
+            subsystem: drift.subsystem,
+          },
+        })
+        .catch(() => null);
+    }
 
     this.logger.log(
       `[ProactiveDaemon] Nouvelle carte émise : ${drift.vehiclePlate} | ${drift.anomalyType} (Cooldown fixé jusqu'au ${cooldownDate.toISOString()})`,

@@ -3,6 +3,8 @@ import { MetricsService } from '../../monitoring/metrics.service';
 import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import { OperationalEvidenceService } from '../../evidence/operational-evidence.service';
 import { EvidenceLevel } from '../../decisions/decisions.service';
+import { getRuleMetadata } from '../../decisions/rule-manifest';
+import { SignalRuleExecutionService } from '../../decisions/services/signal-rule-execution.service';
 
 export interface StatefulTelemetryPoint {
   assetId: string;
@@ -42,6 +44,7 @@ export class StatefulJ1939EngineService {
     @Optional() private readonly metrics?: MetricsService,
     @Optional() private readonly db?: DatabaseService,
     @Optional() private readonly evidenceService?: OperationalEvidenceService,
+    @Optional() private readonly ruleExecutionService?: SignalRuleExecutionService,
   ) {}
 
   private computeTransition(
@@ -229,10 +232,11 @@ export class StatefulJ1939EngineService {
 
       this.stateTable.set(`state:t04:${tenantId}:${point.assetId}`, updated);
 
+      let recordedEvidenceId: string | undefined;
       if (updated.alert && this.evidenceService) {
         try {
           await client.query('SAVEPOINT sp_j1939_evidence');
-          await this.evidenceService.recordEvidence(
+          const ev = await this.evidenceService.recordEvidence(
             {
               tenantId,
               sourceType: 'TELEMETRY_EVENT',
@@ -255,10 +259,46 @@ export class StatefulJ1939EngineService {
             },
             client,
           );
+          recordedEvidenceId = ev?.id;
           await client.query('RELEASE SAVEPOINT sp_j1939_evidence');
         } catch {
           await client.query('ROLLBACK TO SAVEPOINT sp_j1939_evidence').catch(() => null);
         }
+      }
+
+      if (updated.alert && this.ruleExecutionService) {
+        const ruleMeta = getRuleMetadata('RULE_T04_IDLE_WASTE');
+        await this.ruleExecutionService.recordExecution(
+          {
+            tenantId,
+            ruleId: ruleMeta.id,
+            assetId: point.assetId,
+            sourceEventRef: `t04-${point.assetId}-${point.deviceTimestampMs}`,
+            evidenceRefs: recordedEvidenceId
+              ? [
+                  {
+                    evidenceId: recordedEvidenceId,
+                    evidenceType: 'RULE_T04_IDLE_WASTE_ALERT',
+                    level: EvidenceLevel.P2_DETERMINISTIC_PROOF,
+                  },
+                ]
+              : [],
+            inputMetrics: {
+              durationSec: updated.durationSec,
+              engineRpm: point.engineRpm,
+              speedKmh: point.speedKmh,
+              ptoEngaged: point.ptoEngaged,
+              consecutiveViolations: updated.consecutiveViolations,
+            },
+            evaluationResult: 'SIGNAL_EMITTED',
+            explanationFr: `Ralenti prolongé injustifié détecté (${updated.durationSec}s >= ${maxIdleDurationSec}s, ${updated.consecutiveViolations} confirmations).`,
+            configSnapshot: {
+              maxIdleDurationSec,
+              ruleVersion: ruleMeta.version,
+            },
+          },
+          client,
+        );
       }
 
       return updated;

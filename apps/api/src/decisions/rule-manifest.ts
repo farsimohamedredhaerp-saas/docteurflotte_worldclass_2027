@@ -5,7 +5,7 @@
  * métier actives du Decision Engine, conformément à AGENTS.md §8.1.
  *
  * INVARIANT : Chaque règle avec status 'active' DOIT avoir au moins
- * un call-site de production non-vide. Le test `rule-manifest.spec.ts`
+ * un call-site de production réel et vérifié. Le test `rule-manifest.spec.ts`
  * asserte cet invariant à chaque build.
  *
  * FAMILLE DES RÈGLES :
@@ -54,11 +54,11 @@ export interface RuleManifestEntry {
  * Registre complet des règles métier DocteurFlotte.
  *
  * MISE À JOUR OBLIGATOIRE : Toute nouvelle règle activée en production
- * doit être enregistrée ici avec ses call-sites avant déploiement.
+ * doit être enregistrée ici avec ses call-sites vérifiés avant déploiement.
  */
 export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
   // =========================================================================
-  // OPÉRATIONNEL — Règles R1-R18
+  // OPÉRATIONNEL — Règles R1-R18 & RULE-DEC-001/002
   // =========================================================================
   {
     id: 'RULE-DEC-001',
@@ -75,7 +75,7 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
   {
     id: 'RULE-DEC-002',
     family: 'OPERATIONAL',
-    description: 'Préavis d\'entretien préventif (> 85% du cycle atteint)',
+    description: 'Préavis d\'entretien préventif (> 85% du cycle atteint, seuil configurable)',
     version: '1.0',
     status: 'active',
     callSites: [
@@ -87,12 +87,13 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
   {
     id: 'R1',
     family: 'OPERATIONAL',
-    description: 'Critical Safety : fault DTC critique → vehicle_safety_gate = UNSAFE + retrait dispatch immédiat',
+    description: 'Critical Safety : dérive/défaut critique → émission carte sécurité + verrou coercitif',
     version: '1.0',
     status: 'active',
     callSites: [
-      'ProactiveAnomalyDaemonService.detectCriticalFaults',
+      'ProactiveAnomalyDaemonService.processDetectedDrift',
       'DecisionsService.assertCoerciveActionPermitted',
+      'TelemetryWorkerService.evaluateInlineRules',
     ],
     minimumEvidenceLevel: 'P1',
     isLockedByLaw: true,
@@ -149,7 +150,8 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     status: 'active',
     callSites: [
       'CusumLegalClerkService.generateAuditReport',
-      'FuelScannerService.scanFuelEvents',
+      'CusumLegalClerkService.evaluateTelemetryFuelFrame',
+      'FuelTheftAuditController.evaluateIncident',
     ],
     minimumEvidenceLevel: 'P2+P3',
   },
@@ -160,7 +162,7 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     version: '1.0',
     status: 'active',
     callSites: [
-      'AssetsService.updateMeterReading',
+      'AssetsService.recordMeterReading',
       'OperationalEvidenceService.recordEvidence',
     ],
     minimumEvidenceLevel: 'P2+P3',
@@ -168,12 +170,12 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
   {
     id: 'R8',
     family: 'OPERATIONAL',
-    description: 'Fuel Anomaly : plein fantôme, surcapacité, carte Naftal frauduleuse',
+    description: 'Fuel Anomaly : plein fantôme, surcapacité, carte Naftal incohérente',
     version: '1.0',
     status: 'active',
     callSites: [
-      'FuelScannerService.scanFuelEvents',
-      'FuelTheftAuditController.generateAudit',
+      'FuelScannerService.scanAndReconcile',
+      'FuelTheftAuditController.evaluateIncident',
     ],
     minimumEvidenceLevel: 'P2+P3',
   },
@@ -190,10 +192,8 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     family: 'OPERATIONAL',
     description: 'Doc Compliance : expiration carte grise, assurance, vignette, visite ENACTA',
     version: '1.0',
-    status: 'active',
-    callSites: [
-      'ProactiveAnomalyDaemonService.scanDocumentExpirations',
-    ],
+    status: 'planned',
+    callSites: [],
     minimumEvidenceLevel: 'P1',
     isLockedByLaw: true,
     legalReference: 'Arrêté ENACTA — Périodicité obligatoire contrôle technique',
@@ -201,11 +201,11 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
   {
     id: 'R11',
     family: 'OPERATIONAL',
-    description: 'Risk Scoring : score de risque VHI (Vehicle Health Index) multidimensionnel',
+    description: 'Risk Scoring : score de risque VHI / arbitrage actuariel Weibull',
     version: '1.0',
     status: 'active',
     callSites: [
-      'ActuarialArbitrageService.computeWeibullArbitrage',
+      'ActuarialArbitrageService.computeArbitrage',
     ],
     minimumEvidenceLevel: 'P5',
   },
@@ -243,6 +243,7 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     status: 'active',
     callSites: [
       'DecisionsService.calculateTdoe',
+      'SignalRuleExecutionService.getPersistedTdoeSnapshot',
     ],
     minimumEvidenceLevel: 'P4',
   },
@@ -254,7 +255,7 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     status: 'active',
     callSites: [
       'ProactiveAnomalyDaemonService.hasActiveCooldown',
-      'ProactiveAnomalyDaemonService.emitProactiveCard',
+      'ProactiveAnomalyDaemonService.processDetectedDrift',
     ],
     minimumEvidenceLevel: 'P4',
   },
@@ -289,7 +290,7 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     status: 'active',
     callSites: [
       'OperationalEvidenceService.quarantineTelemetry',
-      'TelemetryIngestionController.ingestFlespiWebhook',
+      'TelemetryIngestionController.ingestFlespiFailoverStream',
     ],
     minimumEvidenceLevel: 'P4',
   },
@@ -304,8 +305,7 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     version: '1.0',
     status: 'active',
     callSites: [
-      'FiscalAuditService.computeRas',
-      'FiscalEventService.applyWithholdingTax',
+      'FiscalEventService.createEventFromDocument',
     ],
     minimumEvidenceLevel: 'P1',
     isLockedByLaw: true,
@@ -327,7 +327,7 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     version: '1.0',
     status: 'active',
     callSites: [
-      'FiscalAuditService.checkStampDutyAndCashThreshold',
+      'FiscalEventService.createEventFromDocument',
     ],
     minimumEvidenceLevel: 'P1',
     isLockedByLaw: true,
@@ -365,18 +365,20 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     status: 'active',
     callSites: [
       'CusumLegalClerkService.generateAuditReport',
-      'FuelScannerService.scanFuelEvents',
+      'CusumLegalClerkService.evaluateTelemetryFuelFrame',
+      'TelemetryStorageService.persistCanonicalEventBatch',
+      'FuelTheftAuditController.evaluateIncident',
     ],
     minimumEvidenceLevel: 'P2+P3',
   },
   {
     id: 'RULE_T02_GHOST_REFUEL',
     family: 'PILIER_2_TELEMETRY',
-    description: 'Plein Fantôme & Fraude Cartes Naftal (surcapacité, vitesse max Valhalla)',
+    description: 'Plein Fantôme & Incohérence Cartes Naftal (surcapacité, vitesse max Valhalla)',
     version: '1.0',
     status: 'active',
     callSites: [
-      'FuelScannerService.scanFuelEvents',
+      'FuelScannerService.scanAndReconcile',
     ],
     minimumEvidenceLevel: 'P2+P3',
   },
@@ -397,6 +399,7 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     status: 'active',
     callSites: [
       'StatefulJ1939EngineService.processAndPersistIdlePacket',
+      'TelemetryStorageService.persistCanonicalEventBatch',
     ],
     minimumEvidenceLevel: 'P2+P3',
   },
@@ -418,10 +421,8 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     family: 'PILIER_3_REGULATORY',
     description: 'Contrôle Technique Automobile Périodique (ENACTA)',
     version: '1.0',
-    status: 'active',
-    callSites: [
-      'ProactiveAnomalyDaemonService.scanDocumentExpirations',
-    ],
+    status: 'planned',
+    callSites: [],
     minimumEvidenceLevel: 'P1',
     isLockedByLaw: true,
     legalReference: 'ENACTA — Arrêté 25 Joumada 1424',
@@ -476,7 +477,7 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
     version: '1.0',
     status: 'active',
     callSites: [
-      'AssetsService.updateMeterReading',
+      'AssetsService.recordMeterReading',
       'OperationalEvidenceService.recordEvidence',
     ],
     minimumEvidenceLevel: 'P2+P3',
@@ -491,6 +492,20 @@ export const RULE_MANIFEST: readonly RuleManifestEntry[] = [
 export const RULE_BY_ID: Readonly<Record<string, RuleManifestEntry>> = Object.fromEntries(
   RULE_MANIFEST.map((r) => [r.id, r]),
 );
+
+/**
+ * Résout une règle depuis le manifeste canonique (Fail-Closed).
+ * Empêche toute émission de signal avec un ID ou une version non déclarée.
+ */
+export function getRuleMetadata(ruleId: string): RuleManifestEntry {
+  const entry = RULE_BY_ID[ruleId];
+  if (!entry) {
+    throw new Error(
+      `[RULE_MANIFEST_VIOLATION] Règle '${ruleId}' non enregistrée dans le Rule Manifest canonique.`,
+    );
+  }
+  return entry;
+}
 
 /**
  * Règles actives uniquement — utilisé pour le calcul TDOE et l'audit.

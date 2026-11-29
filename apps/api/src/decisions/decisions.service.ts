@@ -4,11 +4,13 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { sha256Hex, canonicalJson } from '@docteurflotte/decision-engine';
 import { DatabaseService } from '../database/database.service';
 import { DecisionRulesEngine } from './decision-rules.engine';
+import { SignalRuleExecutionService } from './services/signal-rule-execution.service';
 import {
   ApproveDecisionDto,
   BudgetVarianceReport,
@@ -97,7 +99,10 @@ interface DecisionDatabaseRow {
 export class DecisionsService {
   private readonly logger = new Logger(DecisionsService.name);
 
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly ruleExecutionService?: SignalRuleExecutionService,
+  ) {}
 
   async evaluateTenantDecisions(tenantId: string, actor?: DecisionActor): Promise<DecisionRecommendation[]> {
     return this.db.withTenantContext(tenantId, async (client) => {
@@ -143,63 +148,110 @@ export class DecisionsService {
           );
 
           if (existingRes.rows.length === 0) {
-            if (actor?.userId || actor?.email) {
-              await client.query(
-                `INSERT INTO decision_recommendations (
-                   tenant_id, asset_id, rule_id, rule_version, urgency,
-                   title, description, estimated_action_cost, cost_inaction_risk,
-                   net_expected_savings, confidence_score, explanation_dossier, status, data_origin,
-                   requested_by_user_id, requested_by_email
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-                [
+            const insertRes =
+              actor?.userId || actor?.email
+                ? await client.query(
+                    `INSERT INTO decision_recommendations (
+                       tenant_id, asset_id, rule_id, rule_version, urgency,
+                       title, description, estimated_action_cost, cost_inaction_risk,
+                       net_expected_savings, confidence_score, explanation_dossier, status, data_origin,
+                       requested_by_user_id, requested_by_email
+                     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                     RETURNING id`,
+                    [
+                      tenantId,
+                      asset.id,
+                      recommendation.ruleId,
+                      recommendation.ruleVersion,
+                      recommendation.urgency,
+                      recommendation.title,
+                      recommendation.description,
+                      recommendation.estimatedActionCost,
+                      recommendation.costInactionRisk,
+                      recommendation.netExpectedSavings,
+                      recommendation.confidenceScore,
+                      JSON.stringify(recommendation.explanationDossier),
+                      DecisionStatus.PENDING,
+                      assetRow.data_origin || 'ESTIMATED',
+                      actor.userId || null,
+                      actor.email || null,
+                    ],
+                  )
+                : await client.query(
+                    `INSERT INTO decision_recommendations (
+                       tenant_id, asset_id, rule_id, rule_version, urgency,
+                       title, description, estimated_action_cost, cost_inaction_risk,
+                       net_expected_savings, confidence_score, explanation_dossier, status, data_origin
+                     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                     RETURNING id`,
+                    [
+                      tenantId,
+                      asset.id,
+                      recommendation.ruleId,
+                      recommendation.ruleVersion,
+                      recommendation.urgency,
+                      recommendation.title,
+                      recommendation.description,
+                      recommendation.estimatedActionCost,
+                      recommendation.costInactionRisk,
+                      recommendation.netExpectedSavings,
+                      recommendation.confidenceScore,
+                      JSON.stringify(recommendation.explanationDossier),
+                      DecisionStatus.PENDING,
+                      assetRow.data_origin || 'ESTIMATED',
+                    ],
+                  );
+
+            const emittedSignalId: string | null = insertRes?.rows?.[0]?.id ?? null;
+
+            if (this.ruleExecutionService) {
+              await this.ruleExecutionService.recordExecution(
+                {
                   tenantId,
-                  asset.id,
-                  recommendation.ruleId,
-                  recommendation.ruleVersion,
-                  recommendation.urgency,
-                  recommendation.title,
-                  recommendation.description,
-                  recommendation.estimatedActionCost,
-                  recommendation.costInactionRisk,
-                  recommendation.netExpectedSavings,
-                  recommendation.confidenceScore,
-                  JSON.stringify(recommendation.explanationDossier),
-                  DecisionStatus.PENDING,
-                  assetRow.data_origin || 'ESTIMATED',
-                  actor.userId || null,
-                  actor.email || null,
-                ],
-              );
-            } else {
-              await client.query(
-                `INSERT INTO decision_recommendations (
-                   tenant_id, asset_id, rule_id, rule_version, urgency,
-                   title, description, estimated_action_cost, cost_inaction_risk,
-                   net_expected_savings, confidence_score, explanation_dossier, status, data_origin
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-                [
-                  tenantId,
-                  asset.id,
-                  recommendation.ruleId,
-                  recommendation.ruleVersion,
-                  recommendation.urgency,
-                  recommendation.title,
-                  recommendation.description,
-                  recommendation.estimatedActionCost,
-                  recommendation.costInactionRisk,
-                  recommendation.netExpectedSavings,
-                  recommendation.confidenceScore,
-                  JSON.stringify(recommendation.explanationDossier),
-                  DecisionStatus.PENDING,
-                  assetRow.data_origin || 'ESTIMATED',
-                ],
+                  ruleId: recommendation.ruleId,
+                  assetId: asset.id,
+                  sourceEventRef: `ASSET-EVAL-${asset.id}`,
+                  evidenceRefs: [
+                    {
+                      evidenceId: asset.id,
+                      evidenceType: 'ASSET_METER_STATE',
+                      level: recommendation.minimumEvidenceLevel || 'P4',
+                    },
+                  ],
+                  inputMetrics: recommendation.explanationDossier.inputMetrics,
+                  evaluationResult: 'SIGNAL_EMITTED',
+                  signalId: emittedSignalId,
+                  explanationFr: recommendation.description,
+                  configSnapshot: {
+                    economicRates,
+                    ruleVersion: recommendation.ruleVersion,
+                  },
+                },
+                client,
               );
             }
 
             this.logger.log(
-              `[Décisionnel] Arbitrage ${recommendation.ruleId} émis pour l'actif ${asset.code}`,
+              `[Décisionnel] Arbitrage ${recommendation.ruleId}@${recommendation.ruleVersion} émis pour l'actif ${asset.code}`,
             );
           }
+        } else if (this.ruleExecutionService && asset.nextMaintenanceMeterValue) {
+          await this.ruleExecutionService.recordExecution(
+            {
+              tenantId,
+              ruleId: 'RULE-DEC-001',
+              assetId: asset.id,
+              sourceEventRef: `ASSET-EVAL-${asset.id}`,
+              inputMetrics: {
+                currentMeterValue: asset.currentMeterValue,
+                nextMaintenanceMeterValue: asset.nextMaintenanceMeterValue,
+              },
+              evaluationResult: 'NO_SIGNAL',
+              explanationFr: `Actif ${asset.code} sous le seuil d'échéance maintenance.`,
+              configSnapshot: { economicRates },
+            },
+            client,
+          );
         }
       }
 

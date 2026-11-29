@@ -8,6 +8,11 @@ import {
   TelematicsConnectivityStatus,
 } from '../fleet-intelligence/dto/telemetry-ingestion.dto';
 import { TelemetryStorageService } from '../fleet-intelligence/services/telemetry-storage.service';
+import { StatefulJ1939EngineService } from '../fleet-intelligence/services/stateful-j1939-engine.service';
+import { CusumLegalClerkService } from '../fleet-intelligence/services/cusum-legal-clerk.service';
+import { SignalRuleExecutionService } from '../decisions/services/signal-rule-execution.service';
+import { getRuleMetadata } from '../decisions/rule-manifest';
+import { EngineRulesConfigService } from '../engine-rules/engine-rules.service';
 import * as crypto from 'crypto';
 
 export interface TelemetryIngestionJob {
@@ -55,6 +60,10 @@ export class TelemetryWorkerService implements OnModuleDestroy {
   constructor(
     private readonly metrics: MetricsService,
     @Optional() private readonly storage?: TelemetryStorageService,
+    @Optional() private readonly j1939Engine?: StatefulJ1939EngineService,
+    @Optional() private readonly cusumClerk?: CusumLegalClerkService,
+    @Optional() private readonly ruleExecutionService?: SignalRuleExecutionService,
+    @Optional() private readonly engineRules?: EngineRulesConfigService,
   ) {
     const redisUrl =
       process.env.REDIS_URL ||
@@ -247,8 +256,8 @@ export class TelemetryWorkerService implements OnModuleDestroy {
       }
       this.processedEventsCount++;
 
-      // 5. Trigger Decision Engine Rules & Record Prometheus Metrics
-      this.evaluateInlineRules(canonicalEvent);
+      // 5. Trigger Real Decision Engine Rules, Persist Rule Executions & Record Prometheus Metrics
+      await this.evaluateInlineRules(canonicalEvent, eventId);
 
       const processingDurationMs = Date.now() - startTime;
       this.metrics.recordProcessingLatency(this.queueName, processingDurationMs);
@@ -322,13 +331,26 @@ export class TelemetryWorkerService implements OnModuleDestroy {
   }
 
   /**
-   * Simulates rule evaluations to report Phase 2F metrics.
+   * Évalue les règles métier réelles (R1, RULE_T04_IDLE_WASTE, RULE_T01_CUSUM)
+   * adossées au Rule Manifest canonique et persiste les déclenchements dans
+   * `signal_rule_executions` tout en conservant les métriques Prometheus.
    */
-  private evaluateInlineRules(event: CanonicalTelemetryEvent): void {
+  async evaluateInlineRules(
+    event: CanonicalTelemetryEvent,
+    sourceEventRef?: string,
+  ): Promise<void> {
     const evalStart = Date.now();
+    const r1Meta = getRuleMetadata('R1');
+    const maxCoolantTempC = Number(process.env.R1_CRITICAL_COOLANT_TEMP_C || 105);
 
-    // R1: Critical Safety check
-    const r1Status = event.coolantTempC && event.coolantTempC > 105 ? 'VIOLATION' : 'PASS';
+    // 1. R1 : Critical Safety (surchauffe critique ou présence de codes DTC actifs)
+    const hasThermalOverheat =
+      event.coolantTempC !== null &&
+      event.coolantTempC !== undefined &&
+      event.coolantTempC > maxCoolantTempC;
+    const hasCriticalDtc = Array.isArray(event.dtcCodes) && event.dtcCodes.length > 0;
+    const r1Status = hasThermalOverheat || hasCriticalDtc ? 'VIOLATION' : 'PASS';
+
     this.metrics.recordRuleEvaluation(
       'R1_CRITICAL_SAFETY',
       'GLOBAL',
@@ -336,12 +358,98 @@ export class TelemetryWorkerService implements OnModuleDestroy {
       Math.max(1, Date.now() - evalStart),
     );
 
-    // Cache hit/miss simulation
-    this.metrics.recordCacheHit('L1_MEM');
+    if (r1Status === 'VIOLATION' && this.ruleExecutionService) {
+      await this.ruleExecutionService
+        .recordExecution({
+          tenantId: event.tenantId,
+          ruleId: r1Meta.id,
+          assetId: event.vehicleId,
+          sourceEventRef: sourceEventRef || `WORKER-${event.deviceImei}-${event.time}`,
+          inputMetrics: {
+            coolantTempC: event.coolantTempC,
+            dtcCodes: event.dtcCodes,
+            speedKmh: event.speedKmh,
+            engineRpm: event.engineRpm,
+          },
+          evaluationResult: 'SIGNAL_EMITTED',
+          explanationFr: hasThermalOverheat
+            ? `Surchauffe moteur critique R1 détectée (${event.coolantTempC}°C > ${maxCoolantTempC}°C).`
+            : `Défaut(s) DTC critique(s) R1 détecté(s) : ${event.dtcCodes.join(', ')}.`,
+          configSnapshot: {
+            maxCoolantTempC,
+            ruleVersion: r1Meta.version,
+          },
+        })
+        .catch(() => null);
+    }
 
-    // T04: Idle check
-    if (event.ignitionOn && event.speedKmh < 3 && event.engineRpm && event.engineRpm > 450) {
-      this.metrics.recordRuleEvaluation('RULE_T04_IDLE_WASTE', 'TENANT', 'PASS', 2);
+    // 2. RULE_T04_IDLE_WASTE : évaluation stateful J1939 réelle (si non déjà exécutée par TelemetryStorageService)
+    if (
+      !this.storage &&
+      this.j1939Engine &&
+      event.engineRpm !== null &&
+      event.engineRpm !== undefined
+    ) {
+      const t04Start = Date.now();
+      const idleParams = this.engineRules
+        ? await this.engineRules.getIdleWasteParams(event.tenantId).catch(() => null)
+        : null;
+      const maxIdleDurationSec = (idleParams?.idleMaxAllowedMinutes ?? 20) * 60;
+
+      const idleState = await this.j1939Engine
+        .processAndPersistIdlePacket(
+          event.tenantId,
+          {
+            assetId: event.vehicleId,
+            deviceTimestampMs: new Date(event.time).getTime(),
+            speedKmh: event.speedKmh,
+            engineRpm: event.engineRpm,
+            ptoEngaged: Boolean(event.ptoEngaged),
+            coolantTempC: event.coolantTempC ?? undefined,
+          },
+          maxIdleDurationSec,
+        )
+        .catch(() => null);
+
+      if (idleState) {
+        this.metrics.recordRuleEvaluation(
+          'RULE_T04_IDLE_WASTE',
+          'TENANT',
+          idleState.alert ? 'VIOLATION' : 'PASS',
+          Math.max(1, Date.now() - t04Start),
+        );
+      }
+    }
+
+    // 3. RULE_T01_CUSUM : évaluation carburant continue (si non déjà exécutée par TelemetryStorageService)
+    if (
+      !this.storage &&
+      this.cusumClerk &&
+      event.fuelLevelPct !== null &&
+      event.fuelLevelPct !== undefined
+    ) {
+      const t01Start = Date.now();
+      const report = await this.cusumClerk
+        .evaluateTelemetryFuelFrame(event.tenantId, {
+          eventId: sourceEventRef || `WORKER-CUSUM-${event.vehicleId}-${event.time}`,
+          vehicleId: event.vehicleId,
+          time: event.time,
+          latitude: event.latitude,
+          longitude: event.longitude,
+          speedKmh: event.speedKmh,
+          engineRpm: event.engineRpm,
+          ignitionOn: event.ignitionOn,
+          fuelLevelPct: event.fuelLevelPct,
+          fuelUsedTotalL: event.fuelUsedTotalL,
+        })
+        .catch(() => null);
+
+      this.metrics.recordRuleEvaluation(
+        'RULE_T01_CUSUM',
+        'TENANT',
+        report ? 'VIOLATION' : 'PASS',
+        Math.max(1, Date.now() - t01Start),
+      );
     }
   }
 

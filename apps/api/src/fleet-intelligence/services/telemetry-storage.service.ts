@@ -6,6 +6,8 @@ import { Pool } from 'pg';
 import { CanonicalTelemetryEvent } from '../dto/telemetry-ingestion.dto';
 import { DatabaseService } from '../../database/database.service';
 import { StatefulJ1939EngineService } from './stateful-j1939-engine.service';
+import { CusumLegalClerkService } from './cusum-legal-clerk.service';
+import { EngineRulesConfigService } from '../../engine-rules/engine-rules.service';
 import { OperationalEvidenceService } from '../../evidence/operational-evidence.service';
 import { EvidenceLevel } from '../../decisions/decisions.service';
 
@@ -79,6 +81,8 @@ export class TelemetryStorageService implements OnModuleDestroy {
     @Optional() private readonly databaseService?: DatabaseService,
     @Optional() private readonly j1939Engine?: StatefulJ1939EngineService,
     @Optional() private readonly evidenceService?: OperationalEvidenceService,
+    @Optional() private readonly cusumClerk?: CusumLegalClerkService,
+    @Optional() private readonly engineRules?: EngineRulesConfigService,
   ) {
     this.liveStreamEmitter.setMaxListeners(200);
     const redisUrl =
@@ -1019,22 +1023,58 @@ export class TelemetryStorageService implements OnModuleDestroy {
       client.release();
     }
 
-    // 3. Évaluation J1939 Stateful (T04 Idle Waste) + Consignation Evidence post-commit
-    if (this.j1939Engine || this.evidenceService) {
+    // 3. Évaluation J1939 Stateful (T04), CUSUM continu (T01) & Consignation Evidence post-commit
+    if (this.j1939Engine || this.cusumClerk || this.evidenceService) {
+      const idleThresholdByTenant = new Map<string, number>();
+
       for (const evt of events) {
         if (this.j1939Engine && evt.engineRpm !== null && evt.engineRpm !== undefined) {
+          let maxIdleDurationSec = idleThresholdByTenant.get(evt.tenantId);
+          if (maxIdleDurationSec === undefined) {
+            const idleParams = this.engineRules
+              ? await this.engineRules.getIdleWasteParams(evt.tenantId).catch(() => null)
+              : null;
+            maxIdleDurationSec = (idleParams?.idleMaxAllowedMinutes ?? 20) * 60;
+            idleThresholdByTenant.set(evt.tenantId, maxIdleDurationSec);
+          }
+
           await this.j1939Engine
-            .processAndPersistIdlePacket(evt.tenantId, {
-              assetId: evt.vehicleId,
-              deviceTimestampMs: new Date(evt.time).getTime(),
-              speedKmh: evt.speedKmh,
-              engineRpm: evt.engineRpm,
-              ptoEngaged: Boolean(evt.ptoEngaged),
-              coolantTempC: evt.coolantTempC ?? undefined,
-            })
+            .processAndPersistIdlePacket(
+              evt.tenantId,
+              {
+                assetId: evt.vehicleId,
+                deviceTimestampMs: new Date(evt.time).getTime(),
+                speedKmh: evt.speedKmh,
+                engineRpm: evt.engineRpm,
+                ptoEngaged: Boolean(evt.ptoEngaged),
+                coolantTempC: evt.coolantTempC ?? undefined,
+              },
+              maxIdleDurationSec,
+            )
             .catch((e) =>
               this.logger.warn(
                 `Échec mise à jour machine à états J1939 (${evt.vehicleId}): ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            );
+        }
+
+        if (this.cusumClerk && evt.fuelLevelPct !== null && evt.fuelLevelPct !== undefined) {
+          await this.cusumClerk
+            .evaluateTelemetryFuelFrame(evt.tenantId, {
+              eventId: `TELEM-${evt.sourceProvider}-${evt.vehicleId}-${evt.time}`,
+              vehicleId: evt.vehicleId,
+              time: evt.time,
+              latitude: evt.latitude,
+              longitude: evt.longitude,
+              speedKmh: evt.speedKmh,
+              engineRpm: evt.engineRpm,
+              ignitionOn: evt.ignitionOn,
+              fuelLevelPct: evt.fuelLevelPct,
+              fuelUsedTotalL: evt.fuelUsedTotalL,
+            })
+            .catch((e) =>
+              this.logger.warn(
+                `Échec évaluation CUSUM continu (${evt.vehicleId}): ${e instanceof Error ? e.message : String(e)}`,
               ),
             );
         }
