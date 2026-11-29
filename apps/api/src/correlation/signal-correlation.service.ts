@@ -10,6 +10,7 @@ import { PoolClient } from 'pg';
 import { DatabaseService, runInTenantContext } from '../database/database.service';
 import { getRuleMetadata } from '../decisions/rule-manifest';
 import { RuleEvidenceReference } from '../decisions/services/signal-rule-execution.service';
+import { ControlCasesService } from '../control-cases/control-cases.service';
 
 export type CorrelationComponentDomain =
   | 'FUEL_SYSTEM'
@@ -177,7 +178,10 @@ const RULE_DEFAULT_COMPONENT_MAP: Readonly<Record<string, CorrelationComponentDo
 export class SignalCorrelationService {
   private readonly logger = new Logger(SignalCorrelationService.name);
 
-  constructor(@Optional() private readonly db?: DatabaseService) {}
+  constructor(
+    @Optional() private readonly db?: DatabaseService,
+    @Optional() private readonly controlCasesService?: ControlCasesService,
+  ) {}
 
   private normalizeUuid(value?: string | null): string | null {
     if (!value) return null;
@@ -610,6 +614,20 @@ export class SignalCorrelationService {
           ],
         );
 
+        if (this.controlCasesService) {
+          await this.controlCasesService
+            .evaluateQualificationForCorrelation(
+              input.tenantId,
+              correlation,
+              {
+                sourceSignalIds: executionUuid ? [executionUuid] : [],
+                evidenceRefs,
+              },
+              txClient,
+            )
+            .catch(() => null);
+        }
+
         return {
           correlation,
           memberId: memberRes.rows[0].id,
@@ -780,6 +798,20 @@ export class SignalCorrelationService {
           }),
         ],
       );
+
+      if (!isDuplicate && this.controlCasesService) {
+        await this.controlCasesService
+          .evaluateQualificationForCorrelation(
+            input.tenantId,
+            updatedCorr,
+            {
+              sourceSignalIds: executionUuid ? [executionUuid] : [],
+              evidenceRefs,
+            },
+            txClient,
+          )
+          .catch(() => null);
+      }
 
       return {
         correlation: updatedCorr,
