@@ -20,6 +20,11 @@ import { WorkshopVoiceModule } from './workshop-voice/workshop-voice.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { HardwareLicenseModule } from './security/hardware-license/hardware-license.module';
 import { EvidenceModule } from './evidence/evidence.module';
+import { CorrelationModule } from './correlation/correlation.module';
+import { ControlCasesModule } from './control-cases/control-cases.module';
+import { ActionsModule } from './actions/actions.module';
+import { OutcomesModule } from './outcomes/outcomes.module';
+import { LearningModule } from './learning/learning.module';
 import { FiscalComplianceModule } from './fiscal-compliance/fiscal-compliance.module';
 import { ChantiersEnginsModule } from './chantiers-engins/chantiers-engins.module';
 import { RentalModule } from './rental/rental.module';
@@ -48,6 +53,11 @@ import { RoutingModule } from './routing/routing.module';
     EngineRulesModule,
     DatabaseModule,
     EvidenceModule,
+    CorrelationModule,
+    ControlCasesModule,
+    ActionsModule,
+    OutcomesModule,
+    LearningModule,
     HealthModule,
     AuthModule,
     UsersModule,

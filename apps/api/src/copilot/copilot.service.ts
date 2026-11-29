@@ -1,5 +1,5 @@
 // Fichier : apps/api/src/copilot/copilot.service.ts
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { QueryResultRow } from 'pg';
 import { DatabaseService } from '../database/database.service';
 import {
@@ -512,27 +512,21 @@ L'application immédiate des 3 interventions prioritaires génère une économie
       `Action [${actionId}] commit requested by [${actorEmail}] for tenant [${tenantId}]: "${justification}"`,
     );
 
-    if (this.toolOrchestrator) {
-      const commitRes = await this.toolOrchestrator.commitAction(actionId, actorEmail, tenantId, justification);
-      return {
-        success: true,
-        actionId,
-        status: 'EXECUTED',
-        confirmationCode: commitRes.confirmationCode,
-        generatedWorkOrderId: `WO-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
-        message: 'Action confirmée et exécutée avec succès dans le Control Plane.',
-        action: commitRes.action,
-        executedAt: new Date().toISOString(),
-      };
+    if (!this.toolOrchestrator) {
+      throw new BadRequestException(
+        'Exécution impossible : orchestrateur d’actions non configuré (aucun OT fictif généré).',
+      );
     }
 
+    const commitRes = await this.toolOrchestrator.commitAction(actionId, actorEmail, tenantId, justification);
     return {
       success: true,
       actionId,
-      status: 'EXECUTED',
-      generatedWorkOrderId: `WO-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
-      message:
-        'Ordre de Travail généré et pièces réservées avec succès dans le module Maintenance.',
+      status: 'AUTHORIZED',
+      confirmationCode: commitRes.confirmationCode,
+      generatedWorkOrderId: null,
+      message: 'Action confirmée dans le Control Plane (en attente de preuve d’exécution).',
+      action: commitRes.action,
       executedAt: new Date().toISOString(),
     };
   }

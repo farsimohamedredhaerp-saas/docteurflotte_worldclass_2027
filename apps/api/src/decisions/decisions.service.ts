@@ -4,11 +4,14 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { sha256Hex, canonicalJson } from '@docteurflotte/decision-engine';
 import { DatabaseService } from '../database/database.service';
 import { DecisionRulesEngine } from './decision-rules.engine';
+import { SignalRuleExecutionService } from './services/signal-rule-execution.service';
+import { DecisionGovernanceService } from './services/decision-governance.service';
 import {
   ApproveDecisionDto,
   BudgetVarianceReport,
@@ -97,7 +100,11 @@ interface DecisionDatabaseRow {
 export class DecisionsService {
   private readonly logger = new Logger(DecisionsService.name);
 
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly ruleExecutionService?: SignalRuleExecutionService,
+    @Optional() private readonly governanceService?: DecisionGovernanceService,
+  ) {}
 
   async evaluateTenantDecisions(tenantId: string, actor?: DecisionActor): Promise<DecisionRecommendation[]> {
     return this.db.withTenantContext(tenantId, async (client) => {
@@ -143,63 +150,110 @@ export class DecisionsService {
           );
 
           if (existingRes.rows.length === 0) {
-            if (actor?.userId || actor?.email) {
-              await client.query(
-                `INSERT INTO decision_recommendations (
-                   tenant_id, asset_id, rule_id, rule_version, urgency,
-                   title, description, estimated_action_cost, cost_inaction_risk,
-                   net_expected_savings, confidence_score, explanation_dossier, status, data_origin,
-                   requested_by_user_id, requested_by_email
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-                [
+            const insertRes =
+              actor?.userId || actor?.email
+                ? await client.query(
+                    `INSERT INTO decision_recommendations (
+                       tenant_id, asset_id, rule_id, rule_version, urgency,
+                       title, description, estimated_action_cost, cost_inaction_risk,
+                       net_expected_savings, confidence_score, explanation_dossier, status, data_origin,
+                       requested_by_user_id, requested_by_email
+                     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                     RETURNING id`,
+                    [
+                      tenantId,
+                      asset.id,
+                      recommendation.ruleId,
+                      recommendation.ruleVersion,
+                      recommendation.urgency,
+                      recommendation.title,
+                      recommendation.description,
+                      recommendation.estimatedActionCost,
+                      recommendation.costInactionRisk,
+                      recommendation.netExpectedSavings,
+                      recommendation.confidenceScore,
+                      JSON.stringify(recommendation.explanationDossier),
+                      DecisionStatus.PENDING,
+                      assetRow.data_origin || 'ESTIMATED',
+                      actor.userId || null,
+                      actor.email || null,
+                    ],
+                  )
+                : await client.query(
+                    `INSERT INTO decision_recommendations (
+                       tenant_id, asset_id, rule_id, rule_version, urgency,
+                       title, description, estimated_action_cost, cost_inaction_risk,
+                       net_expected_savings, confidence_score, explanation_dossier, status, data_origin
+                     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                     RETURNING id`,
+                    [
+                      tenantId,
+                      asset.id,
+                      recommendation.ruleId,
+                      recommendation.ruleVersion,
+                      recommendation.urgency,
+                      recommendation.title,
+                      recommendation.description,
+                      recommendation.estimatedActionCost,
+                      recommendation.costInactionRisk,
+                      recommendation.netExpectedSavings,
+                      recommendation.confidenceScore,
+                      JSON.stringify(recommendation.explanationDossier),
+                      DecisionStatus.PENDING,
+                      assetRow.data_origin || 'ESTIMATED',
+                    ],
+                  );
+
+            const emittedSignalId: string | null = insertRes?.rows?.[0]?.id ?? null;
+
+            if (this.ruleExecutionService) {
+              await this.ruleExecutionService.recordExecution(
+                {
                   tenantId,
-                  asset.id,
-                  recommendation.ruleId,
-                  recommendation.ruleVersion,
-                  recommendation.urgency,
-                  recommendation.title,
-                  recommendation.description,
-                  recommendation.estimatedActionCost,
-                  recommendation.costInactionRisk,
-                  recommendation.netExpectedSavings,
-                  recommendation.confidenceScore,
-                  JSON.stringify(recommendation.explanationDossier),
-                  DecisionStatus.PENDING,
-                  assetRow.data_origin || 'ESTIMATED',
-                  actor.userId || null,
-                  actor.email || null,
-                ],
-              );
-            } else {
-              await client.query(
-                `INSERT INTO decision_recommendations (
-                   tenant_id, asset_id, rule_id, rule_version, urgency,
-                   title, description, estimated_action_cost, cost_inaction_risk,
-                   net_expected_savings, confidence_score, explanation_dossier, status, data_origin
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-                [
-                  tenantId,
-                  asset.id,
-                  recommendation.ruleId,
-                  recommendation.ruleVersion,
-                  recommendation.urgency,
-                  recommendation.title,
-                  recommendation.description,
-                  recommendation.estimatedActionCost,
-                  recommendation.costInactionRisk,
-                  recommendation.netExpectedSavings,
-                  recommendation.confidenceScore,
-                  JSON.stringify(recommendation.explanationDossier),
-                  DecisionStatus.PENDING,
-                  assetRow.data_origin || 'ESTIMATED',
-                ],
+                  ruleId: recommendation.ruleId,
+                  assetId: asset.id,
+                  sourceEventRef: `ASSET-EVAL-${asset.id}`,
+                  evidenceRefs: [
+                    {
+                      evidenceId: asset.id,
+                      evidenceType: 'ASSET_METER_STATE',
+                      level: recommendation.minimumEvidenceLevel || 'P4',
+                    },
+                  ],
+                  inputMetrics: recommendation.explanationDossier.inputMetrics,
+                  evaluationResult: 'SIGNAL_EMITTED',
+                  signalId: emittedSignalId,
+                  explanationFr: recommendation.description,
+                  configSnapshot: {
+                    economicRates,
+                    ruleVersion: recommendation.ruleVersion,
+                  },
+                },
+                client,
               );
             }
 
             this.logger.log(
-              `[Décisionnel] Arbitrage ${recommendation.ruleId} émis pour l'actif ${asset.code}`,
+              `[Décisionnel] Arbitrage ${recommendation.ruleId}@${recommendation.ruleVersion} émis pour l'actif ${asset.code}`,
             );
           }
+        } else if (this.ruleExecutionService && asset.nextMaintenanceMeterValue) {
+          await this.ruleExecutionService.recordExecution(
+            {
+              tenantId,
+              ruleId: 'RULE-DEC-001',
+              assetId: asset.id,
+              sourceEventRef: `ASSET-EVAL-${asset.id}`,
+              inputMetrics: {
+                currentMeterValue: asset.currentMeterValue,
+                nextMaintenanceMeterValue: asset.nextMaintenanceMeterValue,
+              },
+              evaluationResult: 'NO_SIGNAL',
+              explanationFr: `Actif ${asset.code} sous le seuil d'échéance maintenance.`,
+              configSnapshot: { economicRates },
+            },
+            client,
+          );
         }
       }
 
@@ -297,7 +351,40 @@ export class DecisionsService {
             actor.email.trim().toLowerCase() === String(dec.requested_by_email).trim().toLowerCase(),
           );
         const isRequesterSameAsApprover = sameRequesterById || sameRequesterByEmail;
+        if (isRequesterSameAsApprover && coerciveAction) {
+          if (this.governanceService) {
+            await this.governanceService.recordApprovalHistory(
+              {
+                tenantId,
+                decisionId,
+                actionType: 'SOD_BLOCKED',
+                actor,
+                justification: `Auto-approbation interdite sur opération restreinte (${coerciveAction}).`,
+                policyContext: { ruleId: dec.rule_id, coerciveAction },
+                outcome: 'REJECTED_SOD',
+              },
+              client,
+            );
+          }
+          throw new ForbiddenException(
+            `Séparation des tâches (SoD) : auto-approbation strictement interdite sur l'opération restreinte ${coerciveAction}.`,
+          );
+        }
         if (isRequesterSameAsApprover && actor.role !== UserRole.TENANT_ADMIN && actor.role !== UserRole.PLATFORM_ADMIN) {
+          if (this.governanceService) {
+            await this.governanceService.recordApprovalHistory(
+              {
+                tenantId,
+                decisionId,
+                actionType: 'SOD_BLOCKED',
+                actor,
+                justification: 'Demandeur identique à l approbateur.',
+                policyContext: { ruleId: dec.rule_id },
+                outcome: 'REJECTED_SOD',
+              },
+              client,
+            );
+          }
           throw new ForbiddenException(
             'Séparation des tâches (SoD) : le demandeur ne peut pas approuver sa propre recommandation décisionnelle.',
           );
@@ -380,6 +467,30 @@ export class DecisionsService {
               [DecisionStatus.APPROVED, workOrderId, decisionId, tenantId],
             );
 
+      if (this.governanceService) {
+        await this.governanceService.recordApprovalHistory(
+          {
+            tenantId,
+            decisionId,
+            decisionVersion: Number(dec.decision_version || 1),
+            actionType: 'APPROVED',
+            actor,
+            justification: dto.notes || `Approbation arbitrage ${dec.rule_id} -> OT ${workOrderId}`,
+            evidenceRefs: Array.isArray(dossier.evidenceLevels)
+              ? (dossier.evidenceLevels as string[]).map((lvl) => ({ level: lvl }))
+              : [],
+            policyContext: {
+              ruleId: dec.rule_id,
+              ruleVersion: dec.rule_version,
+              coerciveAction: coerciveAction ?? null,
+              workOrderId,
+            },
+            outcome: DecisionStatus.APPROVED,
+          },
+          client,
+        );
+      }
+
       // Enregistrement de l'événement dans le Data Plane Ledger (business_event)
       try {
         await client.query('SAVEPOINT sp_business_event');
@@ -428,6 +539,132 @@ export class DecisionsService {
         }),
         workOrderId,
       };
+    });
+  }
+
+  /**
+   * Enregistre l'exécution vérifiée d'une décision approuvée (Gate 5).
+   * - Exige au moins une preuve d'exécution (`executionEvidenceRefs`).
+   * - Impose la SoD Approver ≠ Executor pour les décisions restreintes/coercitives.
+   * - Incrémente `decision_version` et trace `EXECUTED` dans `decision_approval_history`.
+   */
+  async recordDecisionExecution(
+    tenantId: string,
+    decisionId: string,
+    dto: {
+      justification?: string;
+      executionEvidenceRefs: Record<string, unknown>[];
+    },
+    actor: DecisionActor,
+  ): Promise<DecisionRecommendation> {
+    if (!dto?.executionEvidenceRefs || dto.executionEvidenceRefs.length === 0) {
+      throw new BadRequestException(
+        'Aucune décision ne peut être marquée exécutée sans preuve d’exécution (executionEvidenceRefs).',
+      );
+    }
+
+    return this.db.withTenantContext(tenantId, async (client) => {
+      const decRes = await client.query(
+        `SELECT d.*, a.name as asset_name, a.code as asset_code, a.category as asset_category
+         FROM decision_recommendations d
+         JOIN assets a ON a.id = d.asset_id
+         WHERE d.id = $1 AND d.tenant_id = $2`,
+        [decisionId, tenantId],
+      );
+      if (decRes.rows.length === 0) {
+        throw new NotFoundException(`Décision ${decisionId} introuvable.`);
+      }
+
+      const dec = decRes.rows[0];
+      if (dec.status !== DecisionStatus.APPROVED) {
+        throw new BadRequestException(
+          `Seule une décision APPROVED peut être marquée EXECUTED (statut actuel : ${dec.status}).`,
+        );
+      }
+
+      const dossier = (dec.explanation_dossier || {}) as Record<string, unknown>;
+      const isRestricted = Boolean(
+        dossier.coerciveActionType ||
+        /IMMOBILIZ|SALARY|RETENTION|FINE_TRANSFER|SANCTION|DISCIPLINARY/i.test(String(dec.rule_id || '')),
+      );
+      const sameApproverAsExecutor =
+        Boolean(actor.userId && dec.approved_by_user_id && actor.userId === dec.approved_by_user_id) ||
+        Boolean(
+          actor.email &&
+          dec.approved_by_email &&
+          actor.email.trim().toLowerCase() === String(dec.approved_by_email).trim().toLowerCase(),
+        );
+
+      if (isRestricted && sameApproverAsExecutor) {
+        if (this.governanceService) {
+          await this.governanceService.recordApprovalHistory(
+            {
+              tenantId,
+              decisionId,
+              decisionVersion: Number(dec.decision_version || 1),
+              actionType: 'SOD_BLOCKED',
+              actor,
+              justification: 'Séparation Approver ≠ Executor violée sur décision restreinte.',
+              policyContext: { ruleId: dec.rule_id },
+              outcome: 'REJECTED_SOD',
+            },
+            client,
+          );
+        }
+        throw new ForbiddenException(
+          'Séparation des tâches (SoD) : l’approbateur ne peut pas exécuter lui-même une décision restreinte.',
+        );
+      }
+
+      const nextVersion = Number(dec.decision_version || 1) + 1;
+      const updRes = await client.query(
+        `UPDATE decision_recommendations
+         SET status = $1,
+             executed_by_user_id = $2,
+             executed_by_email = $3,
+             executed_at = NOW(),
+             decision_version = $4,
+             decision_outcome = 'EXECUTED',
+             justification = COALESCE($5, justification),
+             evidence_refs = $6::jsonb,
+             updated_at = NOW()
+         WHERE id = $7 AND tenant_id = $8
+         RETURNING *`,
+        [
+          'EXECUTED',
+          actor.userId || null,
+          actor.email || null,
+          nextVersion,
+          dto.justification?.trim() || null,
+          JSON.stringify(dto.executionEvidenceRefs),
+          decisionId,
+          tenantId,
+        ],
+      );
+
+      if (this.governanceService) {
+        await this.governanceService.recordApprovalHistory(
+          {
+            tenantId,
+            decisionId,
+            decisionVersion: nextVersion,
+            actionType: 'EXECUTED',
+            actor,
+            justification: dto.justification?.trim() || 'Exécution vérifiée avec preuve.',
+            evidenceRefs: dto.executionEvidenceRefs,
+            policyContext: { ruleId: dec.rule_id, isRestricted },
+            outcome: 'EXECUTED',
+          },
+          client,
+        );
+      }
+
+      return this.mapDecision({
+        ...updRes.rows[0],
+        asset_name: dec.asset_name,
+        asset_code: dec.asset_code,
+        asset_category: dec.asset_category,
+      });
     });
   }
 

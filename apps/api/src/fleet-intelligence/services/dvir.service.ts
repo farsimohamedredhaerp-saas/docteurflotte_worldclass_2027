@@ -13,6 +13,8 @@ import {
 import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import { OperationalEvidenceService } from '../../evidence/operational-evidence.service';
 import { EvidenceLevel } from '../../decisions/decisions.service';
+import { getRuleMetadata } from '../../decisions/rule-manifest';
+import { SignalRuleExecutionService } from '../../decisions/services/signal-rule-execution.service';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,6 +28,7 @@ export class DvirService {
   constructor(
     @Optional() private readonly db?: DatabaseService,
     @Optional() private readonly evidenceService?: OperationalEvidenceService,
+    @Optional() private readonly ruleExecutionService?: SignalRuleExecutionService,
   ) {}
 
   private isJestFallbackOnly(): boolean {
@@ -223,13 +226,14 @@ export class DvirService {
       const saved = this.mapRow(insertRes.rows[0]);
 
       // 4. Consignation de la preuve opérationnelle normalisée (P3 si signature/photo, sinon P4)
+      let recordedEvidenceId: string | undefined;
       if (this.evidenceService && UUID_REGEX.test(tenantId)) {
         const hasPhysicalProof = Boolean(
           dto.signatureDataUrl || (dto.items || []).some((i) => Boolean(i.photoUrl)),
         );
         try {
           await client.query('SAVEPOINT sp_dvir_evidence');
-          await this.evidenceService.recordEvidence(
+          const ev = await this.evidenceService.recordEvidence(
             {
               tenantId,
               sourceType: 'DVIR_REPORT',
@@ -255,10 +259,50 @@ export class DvirService {
             },
             client,
           );
+          recordedEvidenceId = ev?.id;
           await client.query('RELEASE SAVEPOINT sp_dvir_evidence');
         } catch {
           await client.query('ROLLBACK TO SAVEPOINT sp_dvir_evidence').catch(() => null);
         }
+      }
+
+      if (this.ruleExecutionService && UUID_REGEX.test(tenantId)) {
+        const ruleMeta = getRuleMetadata('R16');
+        const criticalCount = (dto.items || []).filter(
+          (i) => i.status === DVIRItemStatus.FAIL_CRITICAL,
+        ).length;
+        await this.ruleExecutionService.recordExecution(
+          {
+            tenantId,
+            ruleId: ruleMeta.id,
+            assetId: dto.assetId,
+            sourceEventRef: `DVIR-${saved.id}`,
+            evidenceRefs: recordedEvidenceId
+              ? [
+                  {
+                    evidenceId: recordedEvidenceId,
+                    evidenceType: hasCriticalFailures ? 'DVIR_CRITICAL_DEFECT' : 'DVIR_INSPECTION_PASS',
+                    level: EvidenceLevel.P3_FIELD_DOCUMENT,
+                  },
+                ]
+              : [],
+            inputMetrics: {
+              inspectionType: dto.inspectionType,
+              odometerKm: dto.odometerKm ?? null,
+              criticalCount,
+              hasCriticalFailures,
+            },
+            evaluationResult: hasCriticalFailures ? 'SIGNAL_EMITTED' : 'NO_SIGNAL',
+            explanationFr: hasCriticalFailures
+              ? `Blocage dispatch R16 déclenché : ${criticalCount} défaut(s) critique(s) DVIR.`
+              : `Inspection DVIR conforme (aucun blocage dispatch R16).`,
+            configSnapshot: {
+              ruleVersion: ruleMeta.version,
+              generatedWorkOrderId: generatedWorkOrderId ?? null,
+            },
+          },
+          client,
+        );
       }
 
       return saved;

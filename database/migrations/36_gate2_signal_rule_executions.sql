@@ -54,20 +54,31 @@ CREATE TABLE IF NOT EXISTS signal_rule_executions (
 
     -- Traçabilité de la configuration utilisée
     config_snapshot         JSONB NOT NULL DEFAULT '{}',  -- Snapshot des paramètres engine_rules_config utilisés
-    content_hash            TEXT GENERATED ALWAYS AS (
-                                encode(sha256((
-                                    rule_id || '|' ||
-                                    rule_version || '|' ||
-                                    evaluation_timestamp::text || '|' ||
-                                    evaluation_result || '|' ||
-                                    COALESCE(asset_id::text, 'null') || '|' ||
-                                    COALESCE(tenant_id::text, 'null')
-                                )::bytea), 'hex')
-                            ) STORED,
+    content_hash            TEXT,
 
     -- Métadonnées d'audit
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE OR REPLACE FUNCTION compute_sre_content_hash()
+RETURNS TRIGGER AS $func$
+BEGIN
+    NEW.content_hash := encode(sha256((
+        NEW.rule_id || '|' ||
+        NEW.rule_version || '|' ||
+        to_char(NEW.evaluation_timestamp AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' ||
+        NEW.evaluation_result || '|' ||
+        COALESCE(NEW.asset_id::text, 'null') || '|' ||
+        COALESCE(NEW.tenant_id::text, 'null')
+    )::bytea), 'hex');
+    RETURN NEW;
+END;
+$func$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_sre_content_hash ON signal_rule_executions;
+CREATE TRIGGER trg_sre_content_hash
+    BEFORE INSERT ON signal_rule_executions
+    FOR EACH ROW EXECUTE FUNCTION compute_sre_content_hash();
 
 -- Index de performance pour les requêtes d'audit fréquentes
 CREATE INDEX IF NOT EXISTS idx_sre_tenant_rule
@@ -123,18 +134,26 @@ ALTER TABLE signal_rule_executions FORCE ROW LEVEL SECURITY;
 -- Lecture : un tenant ne voit que ses propres évaluations
 -- Les évaluations avec tenant_id IS NULL sont des évaluations système globales
 -- accessibles uniquement par le rôle superadmin
+DROP POLICY IF EXISTS sre_tenant_isolation ON signal_rule_executions;
 CREATE POLICY sre_tenant_isolation ON signal_rule_executions
     FOR ALL
     TO df_tenant_role
-    USING (tenant_id = current_setting('app.current_tenant_id', TRUE)::UUID);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', TRUE), '')::UUID)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', TRUE), '')::UUID);
 
 ALTER TABLE operational_fault_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE operational_fault_ledger FORCE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS ofl_tenant_isolation ON operational_fault_ledger;
 CREATE POLICY ofl_tenant_isolation ON operational_fault_ledger
     FOR ALL
     TO df_tenant_role
-    USING (tenant_id = current_setting('app.current_tenant_id', TRUE)::UUID);
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', TRUE), '')::UUID)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', TRUE), '')::UUID);
+
+-- Privilèges minimaux pour les rôles applicatifs runtime (append-only sur signal_rule_executions)
+GRANT SELECT, INSERT ON signal_rule_executions TO df_tenant_role, df_runtime_app;
+GRANT SELECT, INSERT, UPDATE ON operational_fault_ledger TO df_tenant_role, df_runtime_app;
 
 -- ---------------------------------------------------------------------------
 -- Vue TDOE par tenant (lecture seule, calculée à la demande)
@@ -158,6 +177,8 @@ LEFT JOIN operational_fault_ledger ofl
    AND ofl.reported_at >= NOW() - INTERVAL '365 days'
 WHERE sre.evaluation_timestamp >= NOW() - INTERVAL '365 days'
 GROUP BY sre.tenant_id;
+
+GRANT SELECT ON tdoe_by_tenant TO df_tenant_role, df_runtime_app;
 
 -- ---------------------------------------------------------------------------
 -- Commentaires d'audit

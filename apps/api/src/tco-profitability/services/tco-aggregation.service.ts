@@ -2,6 +2,27 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService, runInTenantContext } from '../../database/database.service';
 import { AssetDirectCostsSummary } from '@docteurflotte/contracts';
 
+export interface TcoConfigurableAssumptions {
+  fallbackLaborCostPerWorkOrderDzd?: number;
+  tiresWearRatioOfParts?: number;
+  monthlyInsuranceProrataDzd?: number;
+  monthlyHighwayTollsDzd?: number;
+  monthlyDepreciationProrataDzd?: number;
+  internalMissionValuationDzd?: number;
+  defaultMonthlyBudgetDzd?: number;
+}
+
+export type TcoValueBasis = 'ACTUAL' | 'ESTIMATE';
+
+export interface TcoDirectCostsWithDisclosure extends AssetDirectCostsSummary {
+  valueBasisByField: Record<string, TcoValueBasis>;
+  estimationDisclosure: {
+    containsEstimates: boolean;
+    estimatedFields: string[];
+    assumptionsApplied: Record<string, number>;
+  };
+}
+
 @Injectable()
 export class TcoAggregationService {
   constructor(private readonly db: DatabaseService) {}
@@ -11,9 +32,20 @@ export class TcoAggregationService {
     assetId: string,
     year?: number,
     month?: number,
-  ): Promise<AssetDirectCostsSummary> {
+    assumptions: TcoConfigurableAssumptions = {},
+  ): Promise<TcoDirectCostsWithDisclosure> {
     const curYear = year || new Date().getFullYear();
     const curMonth = month || new Date().getMonth() + 1;
+    const cfg = {
+      fallbackLaborCostPerWorkOrderDzd: assumptions.fallbackLaborCostPerWorkOrderDzd ?? 12500,
+      tiresWearRatioOfParts: assumptions.tiresWearRatioOfParts ?? 0.15,
+      monthlyInsuranceProrataDzd: assumptions.monthlyInsuranceProrataDzd ?? 15000,
+      monthlyHighwayTollsDzd: assumptions.monthlyHighwayTollsDzd ?? 4500,
+      monthlyDepreciationProrataDzd: assumptions.monthlyDepreciationProrataDzd ?? 65000,
+      internalMissionValuationDzd: assumptions.internalMissionValuationDzd ?? 45000,
+      defaultMonthlyBudgetDzd: assumptions.defaultMonthlyBudgetDzd ?? 200000,
+    };
+    const valueBasisByField: Record<string, TcoValueBasis> = {};
 
     return runInTenantContext(this.db, tenantId, async (client) => {
       // 1. Informations racine Asset
@@ -37,11 +69,9 @@ export class TcoAggregationService {
            AND EXTRACT(YEAR FROM recorded_at) = $3 AND EXTRACT(MONTH FROM recorded_at) = $4`,
         [tenantId, assetId, curYear, curMonth],
       );
-      let distanceKmRun = Number(kmRes.rows[0]?.delta_km || 0);
-      if (distanceKmRun <= 0) {
-        // Fallback télématique / odomètre courant
-        distanceKmRun = 1200; // estimation d'exploitation par défaut si pas de relevé
-      }
+      // GATE 7 : Ne jamais inventer 1 200 km si aucun relevé réel n'existe
+      const distanceKmRun = Math.max(0, Number(kmRes.rows[0]?.delta_km || 0));
+      valueBasisByField.distanceKmRun = 'ACTUAL';
 
       // 3. Heures moteur parcourues sur la période
       const hoursRes = await client.query<{ total_hours: string | number; fuel_liters: string | number }>(
@@ -84,18 +114,25 @@ export class TcoAggregationService {
       );
       const maintenancePartsCostDzd = Number(partsRes.rows[0]?.total_parts_cost || 0);
 
-      // 6. Main d'œuvre atelier
-      const woRes = await client.query<{ count: string | number }>(
-        `SELECT COUNT(*)::int as count FROM work_orders
+      // 6. Main d'œuvre atelier (données réelles SUM(labor_cost) prioritaires, sinon estimation configurable étiquetée)
+      const woRes = await client.query<{ count: string | number; total_labor_cost?: string | number }>(
+        `SELECT COUNT(*)::int as count, COALESCE(SUM(labor_cost), 0) as total_labor_cost FROM work_orders
          WHERE tenant_id = $1 AND asset_id = $2
            AND EXTRACT(YEAR FROM created_at) = $3 AND EXTRACT(MONTH FROM created_at) = $4`,
         [tenantId, assetId, curYear, curMonth],
       );
       const woCount = Number(woRes.rows[0]?.count || 0);
-      const maintenanceLaborCostDzd = woCount * 12500; // Forfait atelier estimé 12 500 DA par OT
+      const actualLaborFromWo = Number(woRes.rows[0]?.total_labor_cost || 0);
+      const hasActualLabor = actualLaborFromWo > 0;
+      const maintenanceLaborCostDzd = hasActualLabor
+        ? actualLaborFromWo
+        : woCount * cfg.fallbackLaborCostPerWorkOrderDzd;
+      valueBasisByField.maintenanceLaborCostDzd = hasActualLabor || woCount === 0 ? 'ACTUAL' : 'ESTIMATE';
 
-      // 7. Pneus et pièces d'usure courante
-      const tiresAndWearCostDzd = maintenancePartsCostDzd > 0 ? maintenancePartsCostDzd * 0.15 : 0;
+      // 7. Pneus et pièces d'usure courante (estimation configurable étiquetée)
+      const tiresAndWearCostDzd =
+        maintenancePartsCostDzd > 0 ? maintenancePartsCostDzd * cfg.tiresWearRatioOfParts : 0;
+      valueBasisByField.tiresAndWearCostDzd = tiresAndWearCostDzd > 0 ? 'ESTIMATE' : 'ACTUAL';
 
       // 8. Amendes routières
       const finesRes = await client.query<{ total_fines: string | number }>(
@@ -115,9 +152,13 @@ export class TcoAggregationService {
            AND EXTRACT(YEAR FROM created_at) = $3 AND EXTRACT(MONTH FROM created_at) = $4`,
         [tenantId, assetId, curYear, curMonth],
       );
-      const insuranceProrataDzd = 15000 + Number(insRes.rows[0]?.total_deductible || 0); // Prorata mensuel assurance standard + franchise
-      const highwayTollsDzd = 4500; // Péages A1 / RN standard
-      const depreciationProrataDzd = 65000; // Amortissement linéaire comptable standard (65 000 DA/mois)
+      const insuranceProrataDzd =
+        cfg.monthlyInsuranceProrataDzd + Number(insRes.rows[0]?.total_deductible || 0);
+      const highwayTollsDzd = cfg.monthlyHighwayTollsDzd;
+      const depreciationProrataDzd = cfg.monthlyDepreciationProrataDzd;
+      valueBasisByField.insuranceProrataDzd = cfg.monthlyInsuranceProrataDzd > 0 ? 'ESTIMATE' : 'ACTUAL';
+      valueBasisByField.highwayTollsDzd = highwayTollsDzd > 0 ? 'ESTIMATE' : 'ACTUAL';
+      valueBasisByField.depreciationProrataDzd = depreciationProrataDzd > 0 ? 'ESTIMATE' : 'ACTUAL';
 
       // Total des coûts directs
       const totalDirectCostDzd =
@@ -149,7 +190,12 @@ export class TcoAggregationService {
         [tenantId, assetId, curYear, curMonth],
       );
       const missionsCount = Number(missionRes.rows[0]?.count || 0);
-      const internalMissionRevenueDzd = missionsCount * 45000; // Valorisation forfaitaire par mission 45 000 DA
+      const internalMissionRevenueDzd = missionsCount * cfg.internalMissionValuationDzd;
+      valueBasisByField.internalMissionRevenueDzd = missionsCount > 0 ? 'ESTIMATE' : 'ACTUAL';
+      valueBasisByField.fuelCostNaftalDzd = 'ACTUAL';
+      valueBasisByField.maintenancePartsCostDzd = 'ACTUAL';
+      valueBasisByField.finesAndPenaltiesDzd = 'ACTUAL';
+      valueBasisByField.rentalRevenueDzd = 'ACTUAL';
       const totalGeneratedRevenueDzd = rentalRevenueDzd + internalMissionRevenueDzd;
 
       // Indicateurs
@@ -163,7 +209,12 @@ export class TcoAggregationService {
         `SELECT monthly_fixed_budget_dzd FROM asset_cost_centers WHERE tenant_id = $1 AND asset_id = $2`,
         [tenantId, assetId],
       );
-      const targetBudget = Number(ccRes.rows[0]?.monthly_fixed_budget_dzd || 200000);
+      const targetBudget = Number(
+        ccRes.rows[0]?.monthly_fixed_budget_dzd || cfg.defaultMonthlyBudgetDzd,
+      );
+      const estimatedFields = Object.entries(valueBasisByField)
+        .filter(([, basis]) => basis === 'ESTIMATE')
+        .map(([field]) => field);
       const isOverTargetBudget = totalDirectCostDzd > targetBudget;
       const variancePct = targetBudget > 0 ? ((totalDirectCostDzd - targetBudget) / targetBudget) * 100 : 0;
 
@@ -195,6 +246,12 @@ export class TcoAggregationService {
         actualCostPerHourDzd,
         isOverTargetBudget,
         variancePct,
+        valueBasisByField,
+        estimationDisclosure: {
+          containsEstimates: estimatedFields.length > 0,
+          estimatedFields,
+          assumptionsApplied: cfg,
+        },
       };
     });
   }

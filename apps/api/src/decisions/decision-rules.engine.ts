@@ -5,10 +5,13 @@ import {
   MeterType,
 } from '@docteurflotte/contracts';
 import { Decimal, roundDzd } from '@docteurflotte/decision-engine';
+import { getRuleMetadata, RuleFamily } from './rule-manifest';
 
 export interface EvaluatedRecommendation {
   ruleId: string;
   ruleVersion: string;
+  ruleFamily?: RuleFamily;
+  minimumEvidenceLevel?: 'P1' | 'P2+P3' | 'P3' | 'P4' | 'P5';
   urgency: DecisionUrgency;
   title: string;
   description: string;
@@ -24,21 +27,28 @@ export interface EvaluatedRecommendation {
   };
 }
 
+export interface DecisionEconomicRates {
+  hourlyLaborRate?: number;
+  inactionRiskMultiplier?: number;
+  referenceFuelPricePerLiter?: number;
+  preventiveNoticeThresholdPct?: number;
+  defaultMaintenanceInterval?: number;
+}
+
 export class DecisionRulesEngine {
   /**
    * Évalue un actif opérationnel et produit des recommandations déterministes explicables.
-   * Conforme à AGENTS.md (Section 5.4) & Skill maintenance-economics-decision.
+   * Conforme à AGENTS.md (Section 5.4 & 8.1) : les identifiants et versions de règles
+   * proviennent exclusivement du Rule Manifest canonique (`rule-manifest.ts`).
    */
   static evaluateAsset(
     asset: Asset,
-    economicRates: {
-      hourlyLaborRate?: number;
-      inactionRiskMultiplier?: number;
-      referenceFuelPricePerLiter?: number;
-    } = {},
+    economicRates: DecisionEconomicRates = {},
   ): EvaluatedRecommendation | null {
     const hourlyRate = economicRates.hourlyLaborRate || 1500; // DZD/h par défaut si non paramétré
     const riskMultiplier = economicRates.inactionRiskMultiplier || 3.5;
+    const preventiveThresholdPct = economicRates.preventiveNoticeThresholdPct ?? 85;
+    const defaultInterval = economicRates.defaultMaintenanceInterval ?? 10000;
 
     const currentVal = Number(asset.currentMeterValue);
     const nextVal = asset.nextMaintenanceMeterValue ? Number(asset.nextMaintenanceMeterValue) : null;
@@ -47,6 +57,7 @@ export class DecisionRulesEngine {
 
     // RÈGLE 1 : Échéance kilométrique ou horaire dépassée (Critique)
     if (currentVal >= nextVal) {
+      const ruleMeta = getRuleMetadata('RULE-DEC-001');
       const deltaOverdue = currentVal - nextVal;
       const isOdometer = asset.primaryMeterType === MeterType.ODOMETER_KM;
       const unit = isOdometer ? 'km' : 'heures';
@@ -61,7 +72,6 @@ export class DecisionRulesEngine {
       );
 
       // Évaluation du risque économique de l'inaction (panne en ligne)
-      // Panne sur autoroute/chantier = Remorquage (40k) + Casse mécanique majeure (180k) + Perte exploitation (2j * 60k)
       const penaltyCost = asset.category === AssetCategory.HEAVY_TRUCK ? 120000 : 60000;
       const costInactionRisk = roundDzd(
         Decimal.from(estimatedActionCost)
@@ -74,8 +84,10 @@ export class DecisionRulesEngine {
       );
 
       return {
-        ruleId: 'RULE-DEC-001',
-        ruleVersion: '1.2',
+        ruleId: ruleMeta.id,
+        ruleVersion: ruleMeta.version,
+        ruleFamily: ruleMeta.family,
+        minimumEvidenceLevel: ruleMeta.minimumEvidenceLevel,
         urgency: DecisionUrgency.CRITICAL,
         title: `Échéance de révision critique dépassée (+${deltaOverdue.toLocaleString()} ${unit})`,
         description: `Le compteur validé (${currentVal.toLocaleString()} ${unit}) a franchi le seuil d'intervention (${nextVal.toLocaleString()} ${unit}). Risque de casse composant majeur et immobilisation imprévue en exploitation.`,
@@ -95,6 +107,7 @@ export class DecisionRulesEngine {
             estimatedLaborHours,
             estimatedPartsCost,
             inactionMultiplier: riskMultiplier,
+            ruleVersion: ruleMeta.version,
           },
           potentialFailureModes: [
             'Casse turbocompresseur ou grippage paliers moteur',
@@ -106,12 +119,15 @@ export class DecisionRulesEngine {
       };
     }
 
-    // RÈGLE 2 : Préavis d'échéance proche (> 85% de l'intervalle atteint)
-    const interval = asset.maintenanceIntervalValue ? Number(asset.maintenanceIntervalValue) : 10000;
+    // RÈGLE 2 : Préavis d'échéance proche (seuil configurable, 85% par défaut)
+    const interval = asset.maintenanceIntervalValue
+      ? Number(asset.maintenanceIntervalValue)
+      : defaultInterval;
     const previousTarget = nextVal - interval;
     const progressPercent = Math.round(((currentVal - previousTarget) / interval) * 100);
 
-    if (progressPercent >= 85) {
+    if (progressPercent >= preventiveThresholdPct) {
+      const ruleMeta = getRuleMetadata('RULE-DEC-002');
       const remaining = nextVal - currentVal;
       const estimatedActionCost = roundDzd(
         Decimal.from(22000).add(Decimal.from(2).mul(Decimal.from(hourlyRate))).toNumber(),
@@ -124,8 +140,10 @@ export class DecisionRulesEngine {
       );
 
       return {
-        ruleId: 'RULE-DEC-002',
-        ruleVersion: '1.0',
+        ruleId: ruleMeta.id,
+        ruleVersion: ruleMeta.version,
+        ruleFamily: ruleMeta.family,
+        minimumEvidenceLevel: ruleMeta.minimumEvidenceLevel,
         urgency: DecisionUrgency.WARNING,
         title: `Préavis d'entretien préventif (${progressPercent}% de cycle atteint)`,
         description: `Il reste ${remaining.toLocaleString()} unités avant l'échéance de maintenance. Approvisionnement des pièces conseillé sous 7 jours ouvrés pour éviter l'arrêt imprévu.`,
@@ -139,10 +157,12 @@ export class DecisionRulesEngine {
             nextMaintenanceMeterValue: nextVal,
             remainingUnits: remaining,
             progressPercentage: progressPercent,
+            preventiveThresholdPct,
           },
           economicHypotheses: {
             hourlyLaborRateApplied: hourlyRate,
             safetyStockDays: 7,
+            ruleVersion: ruleMeta.version,
           },
           potentialFailureModes: [
             'Rupture de stock consommables au franchissement du seuil',
