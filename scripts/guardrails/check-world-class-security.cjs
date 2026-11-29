@@ -80,7 +80,7 @@ async function runTests() {
     'utf8',
   );
   assert(
-    dvirCode.includes('this.reportsStore.filter((r) => r.tenantId === tenantId)'),
+    (dvirCode.includes('WHERE tenant_id = $1') && dvirCode.includes('runInTenantContext')),
     'Filtrage multi-tenant manquant dans DvirService.getRecentReports',
   );
 
