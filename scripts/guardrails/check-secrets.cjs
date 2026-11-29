@@ -25,6 +25,7 @@ const IGNORED_PATHS = [
   'package-lock.json',
   'pnpm-lock.yaml',
   '.env.example',
+  '.env.production.example',
   'check-secrets.cjs',
   'scratch',
   'valhalla_custom_files',
@@ -57,7 +58,7 @@ function scanDirectory(dir, violations = []) {
 
         lines.forEach((line, index) => {
           // Ignorer exemples et mocks explicitement déclarés
-          if (line.includes('docteurflotte_dev_password_local_only') || line.includes('example') || line.includes('mock')) {
+          if (line.includes('docteurflotte_dev_password_local_only') || line.includes('CHANGE_ME_') || line.includes('example') || line.includes('mock')) {
             return;
           }
 

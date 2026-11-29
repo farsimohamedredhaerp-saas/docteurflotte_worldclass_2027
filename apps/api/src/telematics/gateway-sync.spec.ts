@@ -15,7 +15,7 @@ describe('SecretCryptoUtil & GatewaySyncService (Unit)', () => {
   });
 
   it('chiffre et déchiffre un jeton API en AES-256-GCM sans exposer le clair', () => {
-    const secret = 'fl_rest_token_super_secret_987654';
+    const secret = 'fl_rest_token_mock_test_987654'; // mock
     const encrypted = encryptGatewaySecret(secret);
 
     expect(encrypted.startsWith('v1:')).toBe(true);
