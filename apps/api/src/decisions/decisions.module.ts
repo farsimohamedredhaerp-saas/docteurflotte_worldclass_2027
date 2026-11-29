@@ -4,6 +4,7 @@ import { DecisionsController } from './decisions.controller';
 import { ProactiveAnomalyDaemonService } from './services/proactive-anomaly-daemon.service';
 import { ActuarialArbitrageService } from './services/actuarial-arbitrage.service';
 import { SignalRuleExecutionService } from './services/signal-rule-execution.service';
+import { DecisionGovernanceService } from './services/decision-governance.service';
 import { DatabaseModule } from '../database/database.module';
 import { AuthModule } from '../auth/auth.module';
 
@@ -16,12 +17,14 @@ import { AuthModule } from '../auth/auth.module';
     ProactiveAnomalyDaemonService,
     ActuarialArbitrageService,
     SignalRuleExecutionService,
+    DecisionGovernanceService,
   ],
   exports: [
     DecisionsService,
     ProactiveAnomalyDaemonService,
     ActuarialArbitrageService,
     SignalRuleExecutionService,
+    DecisionGovernanceService,
   ],
 })
 export class DecisionsModule {}

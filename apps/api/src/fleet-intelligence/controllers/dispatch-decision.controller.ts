@@ -1,5 +1,6 @@
-import { Controller, Post, Body, BadRequestException, Optional, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../../auth/auth.guard';
+import { Controller, Post, Body, BadRequestException, Optional, Req, UseGuards } from '@nestjs/common';
+import { AuthenticatedRequest, JwtAuthGuard } from '../../auth/auth.guard';
+import { DecisionGovernanceService } from '../../decisions/services/decision-governance.service';
 import { Roles } from '../../auth/roles.decorator';
 import { RolesGuard } from '../../auth/roles.guard';
 import {
@@ -50,6 +51,7 @@ export class DispatchDecisionController {
     private readonly arbitrageService: FinancialArbitrageService,
     private readonly missionOrderService: RegulatoryMissionOrderService,
     @Optional() private readonly valhallaClient?: ValhallaClientService,
+    @Optional() private readonly governanceService?: DecisionGovernanceService,
   ) { }
 
   private async resolveValhallaRouteSummary(
@@ -89,23 +91,37 @@ export class DispatchDecisionController {
   @Post('evaluate-with-route')
   async evaluateAndAssignWithRoute(
     @Body() payload: DispatchEvaluationPayloadDto,
+    @Req() req?: AuthenticatedRequest,
   ): Promise<DispatchDecisionResult> {
     const decision = this.evaluateAndAssign(payload);
-    if (!decision.assignedVehicleId) {
-      return decision;
+    let enriched: DispatchDecisionResult = decision;
+
+    if (decision.assignedVehicleId) {
+      const assignedVehicle = payload.fleetVehicles.find(
+        (v) => v.vehicleId === decision.assignedVehicleId,
+      );
+      if (assignedVehicle) {
+        const valhallaRoute = await this.resolveValhallaRouteSummary(
+          payload.mission,
+          assignedVehicle,
+          decision.valhallaAvoidPolygons,
+        );
+        enriched = { ...decision, valhallaRoute };
+      }
     }
-    const assignedVehicle = payload.fleetVehicles.find(
-      (v) => v.vehicleId === decision.assignedVehicleId,
-    );
-    if (!assignedVehicle) {
-      return decision;
+
+    if (this.governanceService && req?.tenantId) {
+      return this.governanceService.persistDispatchDecision(
+        req.tenantId,
+        req.user
+          ? { userId: req.user.sub, email: req.user.email, role: req.user.role }
+          : undefined,
+        enriched,
+        { endpoint: '/api/v1/dispatch/evaluate-with-route' },
+      );
     }
-    const valhallaRoute = await this.resolveValhallaRouteSummary(
-      payload.mission,
-      assignedVehicle,
-      decision.valhallaAvoidPolygons,
-    );
-    return { ...decision, valhallaRoute };
+
+    return enriched;
   }
 
   @Post('evaluate-and-assign')

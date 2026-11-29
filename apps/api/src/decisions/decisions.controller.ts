@@ -17,6 +17,7 @@ import {
   SignalRuleExecutionService,
 } from './services/signal-rule-execution.service';
 import { ACTIVE_RULES, RULE_MANIFEST, RuleManifestEntry } from './rule-manifest';
+import { DecisionGovernanceService } from './services/decision-governance.service';
 import { JwtAuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -36,6 +37,7 @@ export class DecisionsController {
   constructor(
     private readonly decisionsService: DecisionsService,
     @Optional() private readonly ruleExecutionService?: SignalRuleExecutionService,
+    @Optional() private readonly governanceService?: DecisionGovernanceService,
   ) {}
 
   private extractActor(req: AuthenticatedRequest): DecisionActor {
@@ -88,6 +90,74 @@ export class DecisionsController {
       evaluationResult,
       limit: limit ? parseInt(limit, 10) : 50,
     });
+  }
+
+  @Post('evaluate-dispatch')
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+    UserRole.OPERATOR,
+  )
+  async evaluateDispatch(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { scenario?: string; assetId?: string; missionId?: string } = {},
+  ) {
+    if (!this.governanceService) {
+      throw new UnauthorizedException('Service de gouvernance dispatch indisponible.');
+    }
+    return this.governanceService.evaluateTenantDispatch(
+      req.tenantId,
+      this.extractActor(req),
+      body,
+    );
+  }
+
+  @Get('dispatch-history')
+  async listDispatchHistory(
+    @Req() req: AuthenticatedRequest,
+    @Query('limit') limit?: string,
+  ) {
+    if (!this.governanceService) return [];
+    return this.governanceService.listDispatchDecisions(
+      req.tenantId,
+      limit ? parseInt(limit, 10) : 50,
+    );
+  }
+
+  @Get(':id/history')
+  async getDecisionHistory(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    if (!this.governanceService) return [];
+    return this.governanceService.getDecisionHistory(req.tenantId, id);
+  }
+
+  @Post(':id/execute')
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+    UserRole.OPERATOR,
+  )
+  async executeDecision(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body()
+    body: {
+      justification?: string;
+      executionEvidenceRefs: Record<string, unknown>[];
+    },
+  ): Promise<DecisionRecommendation> {
+    return this.decisionsService.recordDecisionExecution(
+      req.tenantId,
+      id,
+      body,
+      this.extractActor(req),
+    );
   }
 
   @Post('evaluate')
