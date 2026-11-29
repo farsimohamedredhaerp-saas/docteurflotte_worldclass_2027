@@ -20,6 +20,7 @@ import { WorkshopVoiceModule } from './workshop-voice/workshop-voice.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { HardwareLicenseModule } from './security/hardware-license/hardware-license.module';
 import { EvidenceModule } from './evidence/evidence.module';
+import { CorrelationModule } from './correlation/correlation.module';
 import { FiscalComplianceModule } from './fiscal-compliance/fiscal-compliance.module';
 import { ChantiersEnginsModule } from './chantiers-engins/chantiers-engins.module';
 import { RentalModule } from './rental/rental.module';
@@ -48,6 +49,7 @@ import { RoutingModule } from './routing/routing.module';
     EngineRulesModule,
     DatabaseModule,
     EvidenceModule,
+    CorrelationModule,
     HealthModule,
     AuthModule,
     UsersModule,

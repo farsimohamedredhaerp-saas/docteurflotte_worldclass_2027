@@ -6,6 +6,7 @@ import {
   runInTenantContext,
 } from '../../database/database.service';
 import { getRuleMetadata, RuleFamily } from '../rule-manifest';
+import { SignalCorrelationService } from '../../correlation/signal-correlation.service';
 
 export type SignalRuleEvaluationResult =
   | 'SIGNAL_EMITTED'
@@ -75,7 +76,10 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 export class SignalRuleExecutionService {
   private readonly logger = new Logger(SignalRuleExecutionService.name);
 
-  constructor(@Optional() private readonly db?: DatabaseService) {}
+  constructor(
+    @Optional() private readonly db?: DatabaseService,
+    @Optional() private readonly correlationService?: SignalCorrelationService,
+  ) {}
 
   private normalizeUuid(value?: string | null): string | null {
     if (!value) return null;
@@ -180,7 +184,26 @@ export class SignalRuleExecutionService {
       try {
         const res = await client.query(sql, params);
         await client.query('RELEASE SAVEPOINT sp_signal_rule_execution');
-        return res.rows[0] ? this.mapRow(res.rows[0]) : null;
+        const saved = res.rows[0] ? this.mapRow(res.rows[0]) : null;
+        if (saved && saved.evaluationResult === 'SIGNAL_EMITTED' && tenantUuid && this.correlationService) {
+          await this.correlationService
+            .correlateSignal(
+              {
+                tenantId: tenantUuid,
+                signalExecutionId: saved.id,
+                ruleId: saved.ruleId,
+                ruleVersion: saved.ruleVersion,
+                assetId: saved.assetId,
+                sourceEventRef: saved.sourceEventRef,
+                signalTimestamp: saved.evaluationTimestamp,
+                evidenceRefs: saved.evidenceRefs,
+                explanationFr: saved.explanationFr,
+              },
+              client,
+            )
+            .catch(() => null);
+        }
+        return saved;
       } catch (err) {
         await client.query('ROLLBACK TO SAVEPOINT sp_signal_rule_execution').catch(() => null);
         this.logger.warn(
@@ -221,7 +244,26 @@ export class SignalRuleExecutionService {
     if (tenantUuid) {
       return runInTenantContext(this.db, tenantUuid, async (txClient) => {
         const res = await txClient.query(sql, params);
-        return res.rows[0] ? this.mapRow(res.rows[0]) : null;
+        const saved = res.rows[0] ? this.mapRow(res.rows[0]) : null;
+        if (saved && saved.evaluationResult === 'SIGNAL_EMITTED' && this.correlationService) {
+          await this.correlationService
+            .correlateSignal(
+              {
+                tenantId: tenantUuid,
+                signalExecutionId: saved.id,
+                ruleId: saved.ruleId,
+                ruleVersion: saved.ruleVersion,
+                assetId: saved.assetId,
+                sourceEventRef: saved.sourceEventRef,
+                signalTimestamp: saved.evaluationTimestamp,
+                evidenceRefs: saved.evidenceRefs,
+                explanationFr: saved.explanationFr,
+              },
+              txClient,
+            )
+            .catch(() => null);
+        }
+        return saved;
       });
     }
 
