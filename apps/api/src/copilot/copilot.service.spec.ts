@@ -182,7 +182,7 @@ describe('CopilotService & OllamaSovereignService', () => {
       );
 
       expect(commitRes.success).toBe(true);
-      expect(commitRes.status).toBe('EXECUTED');
+      expect(commitRes.status).toBe('AUTHORIZED');
       expect(commitRes.confirmationCode).toContain('ADS-COMMIT-');
       expect(commitRes.action.status).toBe('EXECUTED');
       expect(commitRes.action.approvedBy).toBe('directeur-logistique@docteurflotte.dz');

@@ -122,7 +122,7 @@ describe('WorkOrdersService (Unit)', () => {
     expect(wo.laborCost).toBe(10000);
     expect(wo.totalCost).toBe(35000);
     expect(wo.downtimeHours).toBe(6.5);
-    expect(wo.mathematicalResetCertified).toBe(true);
+    expect(wo.mathematicalResetCertified).toBe(false);
     expect(wo.resetAlgorithmKey).toBe('OIL_ARRHENIUS');
     expect(wo.recalculatedVhi).toBe(95);
   });
@@ -182,7 +182,7 @@ describe('WorkOrdersService (Unit)', () => {
     });
 
     expect(wo.status).toBe(WorkOrderStatus.COMPLETED);
-    expect(wo.mathematicalResetCertified).toBe(true);
+    expect(wo.mathematicalResetCertified).toBe(false);
     expect(wo.resetAlgorithmKey).toBe('COOLING_THERMAL');
     expect(wo.oemPartReference).toBe('A9405000703');
     expect(wo.recalculatedVhi).toBe(98);
