@@ -361,7 +361,7 @@ export class SignalCorrelationService {
   }
 
   private async resolvePolicyForSignal(
-    client: PoolClient,
+    client: Pick<PoolClient, 'query'>,
     tenantId: string,
     ruleId: string,
     componentDomain: CorrelationComponentDomain,
@@ -410,7 +410,7 @@ export class SignalCorrelationService {
    */
   async correlateSignal(
     input: CorrelateSignalInput,
-    client?: PoolClient,
+    client?: Pick<PoolClient, 'query'>,
   ): Promise<CorrelateSignalOutcome | null> {
     if (!UUID_REGEX.test(input.tenantId)) {
       throw new BadRequestException('tenantId UUID valide requis pour la corrélation.');
@@ -429,7 +429,7 @@ export class SignalCorrelationService {
     });
     const evidenceRefs = input.evidenceRefs || [];
 
-    const execute = async (txClient: PoolClient): Promise<CorrelateSignalOutcome> => {
+    const execute = async (txClient: Pick<PoolClient, 'query'>): Promise<CorrelateSignalOutcome> => {
       // 1. Contrôle d'idempotence strict
       const existingMemberRes = await txClient.query(
         `SELECT m.*, c.correlation_code, c.policy_id, c.policy_code, c.relationship_classification,

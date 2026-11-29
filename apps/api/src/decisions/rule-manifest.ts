@@ -43,7 +43,7 @@ export interface RuleManifestEntry {
    */
   readonly callSites: readonly string[];
   /** Niveau de preuve minimum requis pour une action coercitive */
-  readonly minimumEvidenceLevel?: 'P1' | 'P2+P3' | 'P4' | 'P5';
+  readonly minimumEvidenceLevel?: 'P1' | 'P2+P3' | 'P3' | 'P4' | 'P5';
   /** Verrou légal : true = taux imposé par la loi, non modifiable par tenant */
   readonly isLockedByLaw?: boolean;
   /** Référence légale algérienne */

@@ -121,7 +121,7 @@ export class SignalRuleExecutionService {
    */
   async recordExecution(
     input: RecordRuleExecutionInput,
-    client?: PoolClient,
+    client?: Pick<PoolClient, 'query'>,
   ): Promise<SignalRuleExecutionRecord | null> {
     const rule = getRuleMetadata(input.ruleId);
 

@@ -109,7 +109,7 @@ describe('Gate 5 — Decision Governance & Dispatch Persistence', () => {
           rows: [
             {
               ...approvedRow,
-              status: DecisionStatus.EXECUTED,
+              status: 'EXECUTED',
               executed_by_user_id: USER_EXEC,
               decision_version: 2,
             },
@@ -152,7 +152,7 @@ describe('Gate 5 — Decision Governance & Dispatch Persistence', () => {
       { userId: USER_EXEC, email: 'executor@nexttransit.dz' },
     );
 
-    expect(executed.status).toBe(DecisionStatus.EXECUTED);
+    expect(executed.status).toBe('EXECUTED');
     expect(mockGov.recordApprovalHistory).toHaveBeenCalledWith(
       expect.objectContaining({
         decisionId: DEC_UUID,

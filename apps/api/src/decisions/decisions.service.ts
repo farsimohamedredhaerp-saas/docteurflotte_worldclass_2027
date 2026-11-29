@@ -631,7 +631,7 @@ export class DecisionsService {
          WHERE id = $7 AND tenant_id = $8
          RETURNING *`,
         [
-          DecisionStatus.EXECUTED,
+          'EXECUTED',
           actor.userId || null,
           actor.email || null,
           nextVersion,

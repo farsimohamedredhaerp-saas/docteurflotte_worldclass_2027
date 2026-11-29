@@ -434,7 +434,7 @@ export class OutcomesService {
       recalculatedVhi: number;
       calculationBasis: Record<string, unknown>;
     },
-    client?: PoolClient,
+    client?: Pick<PoolClient, 'query'>,
   ): Promise<AssetVhiHistoryRecord | null> {
     const sql = `
       INSERT INTO asset_vhi_history (

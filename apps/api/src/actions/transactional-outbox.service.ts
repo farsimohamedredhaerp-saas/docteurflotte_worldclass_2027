@@ -88,7 +88,7 @@ export class TransactionalOutboxService {
    * état métier + événement outbox (zéro perte silencieuse d'événement).
    */
   async publishInTransaction(
-    client: PoolClient,
+    client: Pick<PoolClient, 'query'>,
     input: PublishOutboxEventInput,
   ): Promise<{ id: string | null; deduplicated: boolean }> {
     const idempotencyKey = this.buildIdempotencyKey(input);
@@ -160,6 +160,7 @@ export class TransactionalOutboxService {
         recipients,
         subject: String(payload.subject || `[NextTransit] ${eventType}`),
         body: String(payload.body || `Événement opérationnel ${eventType} confirmé.`),
+        metadata: payload,
       });
     }
   }

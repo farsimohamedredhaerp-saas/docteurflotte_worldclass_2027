@@ -11,7 +11,7 @@ export interface EvaluatedRecommendation {
   ruleId: string;
   ruleVersion: string;
   ruleFamily?: RuleFamily;
-  minimumEvidenceLevel?: 'P1' | 'P2+P3' | 'P4' | 'P5';
+  minimumEvidenceLevel?: 'P1' | 'P2+P3' | 'P3' | 'P4' | 'P5';
   urgency: DecisionUrgency;
   title: string;
   description: string;

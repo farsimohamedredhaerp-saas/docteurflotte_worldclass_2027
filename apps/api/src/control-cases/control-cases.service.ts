@@ -319,13 +319,13 @@ export class ControlCasesService {
       sourceSignalIds?: string[];
       evidenceRefs?: ControlCaseEvidenceRef[];
     } = {},
-    client?: PoolClient,
+    client?: Pick<PoolClient, 'query'>,
   ): Promise<QualificationEvaluationResult> {
     if (!UUID_REGEX.test(tenantId)) {
       throw new BadRequestException('tenantId UUID valide requis.');
     }
 
-    const execute = async (txClient: PoolClient): Promise<QualificationEvaluationResult> => {
+    const execute = async (txClient: Pick<PoolClient, 'query'>): Promise<QualificationEvaluationResult> => {
       // 1. Charger la politique active applicable au domaine composant
       const polRes = await txClient.query(
         `SELECT *
@@ -461,7 +461,7 @@ export class ControlCasesService {
   }
 
   private async createCaseWithClient(
-    client: PoolClient,
+    client: Pick<PoolClient, 'query'>,
     tenantId: string,
     dto: CreateControlCaseInput,
     actor?: ControlCaseActor,

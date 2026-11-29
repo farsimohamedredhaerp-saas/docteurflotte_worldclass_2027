@@ -156,7 +156,7 @@ export class NotificationService {
     });
   }
 
-  private async dispatchMany(
+  async dispatchMany(
     tenantId: string,
     payload: {
       channel: NotificationChannel;

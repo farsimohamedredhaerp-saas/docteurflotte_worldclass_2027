@@ -42,7 +42,7 @@ describe('Gate 2 — Signal & Rule Governance', () => {
       tenantId: TENANT_UUID,
       name: 'Renault Master',
       code: 'VL-16-002',
-      category: AssetCategory.LIGHT_VEHICLE,
+      category: AssetCategory.HEAVY_TRUCK,
       status: 'ACTIVE' as any,
       primaryMeterType: MeterType.ODOMETER_KM,
       currentMeterValue: 148000,

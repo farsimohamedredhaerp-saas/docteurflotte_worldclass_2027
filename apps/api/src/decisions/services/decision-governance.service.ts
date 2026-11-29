@@ -84,7 +84,7 @@ export class DecisionGovernanceService {
       policyContext?: Record<string, unknown>;
       outcome: string;
     },
-    client?: PoolClient,
+    client?: Pick<PoolClient, 'query'>,
   ): Promise<void> {
     const sql = `
       INSERT INTO decision_approval_history (
@@ -406,7 +406,7 @@ export class DecisionGovernanceService {
       const violations = primaryCheck.reasons.map((msg, idx) => ({
         code: `DISPATCH_GATE_${idx + 1}`,
         gate: 'PREDICTIVE_VHI_RUL' as const,
-        severity: 'CRITICAL' as const,
+        severity: 'HARD_BLOCK' as const,
         blockingEntityId: targetAsset.id,
         messageFr: msg,
         legalReference: 'NextTransit Dispatch Governance Gate 5',
@@ -430,18 +430,7 @@ export class DecisionGovernanceService {
           ],
           violationsDetected: violations,
           generatedWorkOrders: [],
-          rankedSubstitutions: [
-            {
-              vehicleId: fallback.id,
-              registrationPlate: fallback.code,
-              driverId: 'UNASSIGNED',
-              driverName: 'À affecter',
-              topsisScore: 0.85,
-              estimatedDeadheadKm: 0,
-              vhiScore: 85,
-              reasonFr: 'Actif conforme sans blocage DVIR ni dépassement d’échéance.',
-            },
-          ],
+          rankedSubstitutions: [{ vehicleId: fallback.id, registrationPlate: fallback.code, makeModel: fallback.name, driverId: 'UNASSIGNED', driverName: '? affecter', totalScore100: 85, vhiScoreComponent: 85, fuelCostComponent: 0, approachDistanceComponent: 0, fleetBalancingComponent: 0, approachDistanceKm: 0, estimatedFuelCostDzd: 0, auditJustification: 'Actif conforme sans blocage DVIR ni d?passement.' }],
         };
       }
 
