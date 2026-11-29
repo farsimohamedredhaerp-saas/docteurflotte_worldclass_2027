@@ -8,6 +8,7 @@ import {
 import { DatabaseService } from '../database/database.service';
 import { DvirService } from '../fleet-intelligence/services/dvir.service';
 import { TransactionalOutboxService } from '../actions/transactional-outbox.service';
+import { OutcomesService } from '../outcomes/outcomes.service';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { CompleteWorkOrderDto } from './dto/complete-work-order.dto';
 import {
@@ -49,6 +50,7 @@ export class WorkOrdersService {
     private readonly databaseService: DatabaseService,
     @Optional() private readonly dvirService?: DvirService,
     @Optional() private readonly outboxService?: TransactionalOutboxService,
+    @Optional() private readonly outcomesService?: OutcomesService,
   ) {}
 
   async createWorkOrder(tenantId: string, dto: CreateWorkOrderDto): Promise<WorkOrder> {
@@ -338,10 +340,31 @@ export class WorkOrdersService {
       const calculatedNewVhi =
         dto.recalculatedVhi ?? (wo.status === WorkOrderStatus.SCHEDULED ? 95 : 100);
 
+      // GATE 7 : Persister le recalcul VHI en état PENDING_VERIFICATION (estimation)
+      // La clôture d'un OT n'implique jamais une réparation réussie sans preuve de vérification.
+      if (this.outcomesService) {
+        await this.outcomesService.recordVhiRecalculation(
+          tenantId,
+          {
+            assetId: wo.asset_id,
+            workOrderId: id,
+            recalculatedVhi: calculatedNewVhi,
+            calculationBasis: {
+              source: 'WORK_ORDER_CLOSURE_ESTIMATE',
+              resetAlgorithmKey: resolvedAlgorithmKey ?? null,
+              oemPartReference: dto.oemPartReference ?? null,
+              actualLaborHours: actualHours,
+              totalCost,
+            },
+          },
+          client,
+        );
+      }
+
       const mapped = this.mapWorkOrder(updateWoRes.rows[0], wo.asset_name, wo.asset_code);
       mapped.resetAlgorithmKey = resolvedAlgorithmKey;
       mapped.oemPartReference = dto.oemPartReference;
-      mapped.mathematicalResetCertified = true;
+      mapped.mathematicalResetCertified = false;
       mapped.recalculatedVhi = calculatedNewVhi;
 
       return mapped;
