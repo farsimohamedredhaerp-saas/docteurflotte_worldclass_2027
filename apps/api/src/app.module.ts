@@ -22,6 +22,7 @@ import { HardwareLicenseModule } from './security/hardware-license/hardware-lice
 import { EvidenceModule } from './evidence/evidence.module';
 import { CorrelationModule } from './correlation/correlation.module';
 import { ControlCasesModule } from './control-cases/control-cases.module';
+import { ActionsModule } from './actions/actions.module';
 import { FiscalComplianceModule } from './fiscal-compliance/fiscal-compliance.module';
 import { ChantiersEnginsModule } from './chantiers-engins/chantiers-engins.module';
 import { RentalModule } from './rental/rental.module';
@@ -52,6 +53,7 @@ import { RoutingModule } from './routing/routing.module';
     EvidenceModule,
     CorrelationModule,
     ControlCasesModule,
+    ActionsModule,
     HealthModule,
     AuthModule,
     UsersModule,

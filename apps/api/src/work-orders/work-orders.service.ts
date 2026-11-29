@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { DvirService } from '../fleet-intelligence/services/dvir.service';
+import { TransactionalOutboxService } from '../actions/transactional-outbox.service';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { CompleteWorkOrderDto } from './dto/complete-work-order.dto';
 import {
@@ -47,6 +48,7 @@ export class WorkOrdersService {
   constructor(
     private readonly databaseService: DatabaseService,
     @Optional() private readonly dvirService?: DvirService,
+    @Optional() private readonly outboxService?: TransactionalOutboxService,
   ) {}
 
   async createWorkOrder(tenantId: string, dto: CreateWorkOrderDto): Promise<WorkOrder> {
@@ -254,31 +256,62 @@ export class WorkOrdersService {
         }
       }
 
+      // INVARIANT GATE 6 :
+      // Clore un OT ne doit JAMAIS marquer toutes les recommandations d'un actif comme EXECUTED,
+      // ni marquer une recommandation EXECUTED sans preuve d'exécution/vérification explicite.
+      // Seules les actions opérationnelles explicitement liées par `work_order_id` sont synchronisées
+      // et un événement WORK_ORDER_COMPLETED est publié dans le Transactional Outbox.
       try {
-        await client.query('SAVEPOINT sp_decision_exec');
-        if (executor && (executor.userId || executor.email)) {
+        await client.query('SAVEPOINT sp_linked_action_sync');
+        if (dto.completionNotes && dto.completionNotes.trim().length > 0) {
           await client.query(
-            `UPDATE decision_recommendations
+            `UPDATE operational_actions
              SET status = 'EXECUTED',
-                 executed_by_user_id = $1,
-                 executed_by_email = $2,
+                 executed_by_user_id = COALESCE($1::uuid, executed_by_user_id),
+                 executed_by_email = COALESCE($2, executed_by_email),
                  executed_at = NOW(),
+                 execution_evidence_refs = execution_evidence_refs || $3::jsonb,
                  updated_at = NOW()
-             WHERE tenant_id = $3 AND (resolved_work_order_id = $4 OR asset_id = $5) AND status = 'APPROVED'`,
-            [executor.userId || null, executor.email || null, tenantId, id, wo.asset_id],
-          );
-        } else {
-          await client.query(
-            `UPDATE decision_recommendations
-             SET status = 'EXECUTED', updated_at = NOW()
-             WHERE tenant_id = $1 AND asset_id = $2 AND status != 'EXECUTED'`,
-            [tenantId, wo.asset_id],
+             WHERE tenant_id = $4::uuid
+               AND work_order_id = $5::uuid
+               AND status IN ('DISPATCHED', 'IN_PROGRESS')`,
+            [
+              executor?.userId || null,
+              executor?.email || null,
+              JSON.stringify([
+                {
+                  evidenceType: 'WORK_ORDER_COMPLETION_REPORT',
+                  workOrderId: id,
+                  completionNotes: dto.completionNotes.trim(),
+                  actualLaborHours: actualHours,
+                  totalCost,
+                },
+              ]),
+              tenantId,
+              id,
+            ],
           );
         }
-        await client.query('RELEASE SAVEPOINT sp_decision_exec');
+        await client.query('RELEASE SAVEPOINT sp_linked_action_sync');
       } catch {
-        await client.query('ROLLBACK TO SAVEPOINT sp_decision_exec').catch(() => null);
-        // Table optionnelle selon contexte tenant
+        await client.query('ROLLBACK TO SAVEPOINT sp_linked_action_sync').catch(() => null);
+      }
+
+      if (this.outboxService) {
+        await this.outboxService.publishInTransaction(client, {
+          tenantId,
+          idempotencyKey: `work_order:${id}:COMPLETED`,
+          aggregateType: 'WORK_ORDER',
+          aggregateId: id,
+          eventType: 'WORK_ORDER_COMPLETED',
+          payload: {
+            workOrderId: id,
+            assetId: wo.asset_id,
+            totalCost,
+            actualLaborHours: actualHours,
+            completedBy: executor?.email || null,
+          },
+        });
       }
 
       // Réconciliation automatique avec les blocages de sécurité DVIR
