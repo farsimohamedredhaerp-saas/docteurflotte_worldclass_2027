@@ -301,7 +301,7 @@ describe('Gate 5 — Decision Governance & Dispatch Persistence', () => {
       }),
     };
 
-    const gov = new DecisionGovernanceService(mockDb as any, undefined, undefined, mockFleetRul as any);
+    const gov = new DecisionGovernanceService(mockDb as any, mockFleetRul as any);
     const result = await gov.evaluateTenantDispatch(
       TENANT_UUID,
       { userId: USER_REQ, email: 'ops@nexttransit.dz', role: UserRole.OPERATOR },

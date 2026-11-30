@@ -58,7 +58,10 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 export class DecisionGovernanceService {
   private readonly logger = new Logger(DecisionGovernanceService.name);
 
-  constructor(@Optional() private readonly db?: DatabaseService) {}
+  constructor(
+    @Optional() private readonly db?: DatabaseService,
+    @Optional() private readonly fleetRulService?: MaintenanceFleetRulService,
+  ) {}
 
   private normalizeUuid(value?: string | null): string | null {
     if (!value) return null;
