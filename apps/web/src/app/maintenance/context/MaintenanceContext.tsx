@@ -1,6 +1,9 @@
 'use client';
 
-import React, { createContext, useContext, useState, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useMemo, useCallback, useEffect } from 'react';
+import { useDemoMode } from '@/context/DemoModeContext';
+import { AuthClient } from '@/lib/api-auth';
+import { AssetClient } from '@/lib/api-assets';
 import {
   generateInitialFleet,
   INITIAL_TELEMETRY_STREAM,
@@ -9,6 +12,8 @@ import {
   INITIAL_INVENTORY_ITEMS,
   INITIAL_STOCK_MOVEMENTS,
   INITIAL_PURCHASE_ORDERS,
+  mapRealAssetToMaintenanceRecord,
+  mapRealWorkOrderToMaintenanceItem,
   type VehicleAssetRecord,
   type TelemetryDtcItem,
   type MaintenanceWorkOrderItem,
@@ -22,6 +27,8 @@ import type { TechnicalFilters, InventoryStats } from '../types';
 
 interface MaintenanceContextValue {
   fleet: VehicleAssetRecord[];
+  isLoadingFleet: boolean;
+  fleetError: string | null;
   setFleet: React.Dispatch<React.SetStateAction<VehicleAssetRecord[]>>;
   filteredFleet: VehicleAssetRecord[];
   filters: TechnicalFilters;
@@ -80,17 +87,92 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
     subsystem: 'ALL',
   });
 
-  const [fleet, setFleet] = useState<VehicleAssetRecord[]>(() => generateInitialFleet());
-  const [telemetryStream, setTelemetryStream] = useState<TelemetryDtcItem[]>(INITIAL_TELEMETRY_STREAM);
-  const [workOrders, setWorkOrders] = useState<MaintenanceWorkOrderItem[]>(INITIAL_WORK_ORDERS);
+  const { isDemoMode } = useDemoMode();
+  const [fleet, setFleet] = useState<VehicleAssetRecord[]>([]);
+  const [isLoadingFleet, setIsLoadingFleet] = useState<boolean>(true);
+  const [fleetError, setFleetError] = useState<string | null>(null);
+  const [telemetryStream, setTelemetryStream] = useState<TelemetryDtcItem[]>([]);
+  const [workOrders, setWorkOrders] = useState<MaintenanceWorkOrderItem[]>([]);
   const [selectedProofAsset, setSelectedProofAsset] = useState<VehicleAssetRecord | null>(null);
   const [selectedProofSubsystem, setSelectedProofSubsystem] = useState<SubsystemType>('ENGINE');
-  const [expandedAssetIds, setExpandedAssetIds] = useState<Set<string>>(() => new Set(['v-001', 'v-002']));
+  const [expandedAssetIds, setExpandedAssetIds] = useState<Set<string>>(() => new Set());
 
-  const [warehouses, setWarehouses] = useState<WarehouseStoreItem[]>(INITIAL_WAREHOUSE_STORES);
-  const [inventoryItems, setInventoryItems] = useState<PartInventoryItemRecord[]>(INITIAL_INVENTORY_ITEMS);
-  const [stockMovements, setStockMovements] = useState<StockMovementRecord[]>(INITIAL_STOCK_MOVEMENTS);
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRecord[]>(INITIAL_PURCHASE_ORDERS);
+  const [warehouses, setWarehouses] = useState<WarehouseStoreItem[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<PartInventoryItemRecord[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovementRecord[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRecord[]>([]);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    if (isDemoMode) {
+      const demoFleet = generateInitialFleet();
+      setFleet(demoFleet);
+      setTelemetryStream(INITIAL_TELEMETRY_STREAM);
+      setWorkOrders(INITIAL_WORK_ORDERS);
+      setWarehouses(INITIAL_WAREHOUSE_STORES);
+      setInventoryItems(INITIAL_INVENTORY_ITEMS);
+      setStockMovements(INITIAL_STOCK_MOVEMENTS);
+      setPurchaseOrders(INITIAL_PURCHASE_ORDERS);
+      setExpandedAssetIds(new Set(demoFleet.slice(0, 2).map((v) => v.id)));
+      setFleetError(null);
+      setIsLoadingFleet(false);
+      return;
+    }
+
+    const session = AuthClient.getSession();
+    setTelemetryStream([]);
+    setWarehouses([]);
+    setInventoryItems([]);
+    setStockMovements([]);
+    setPurchaseOrders([]);
+
+    if (!session.token) {
+      setFleet([]);
+      setWorkOrders([]);
+      setExpandedAssetIds(new Set());
+      setFleetError(null);
+      setIsLoadingFleet(false);
+      return;
+    }
+
+    setIsLoadingFleet(true);
+    setFleetError(null);
+
+    Promise.all([
+      AssetClient.listAssets(session.token),
+      AssetClient.listWorkOrders(session.token).catch(() => []),
+    ])
+      .then(([realAssets, realWorkOrders]) => {
+        if (isCancelled) return;
+        const assetsById = new Map(realAssets.map((a) => [a.id, a]));
+        const mappedFleet = realAssets.map(mapRealAssetToMaintenanceRecord);
+        const mappedWorkOrders = realWorkOrders.map((wo) =>
+          mapRealWorkOrderToMaintenanceItem(wo, assetsById)
+        );
+        setFleet(mappedFleet);
+        setWorkOrders(mappedWorkOrders);
+        setExpandedAssetIds(new Set(mappedFleet.slice(0, 2).map((v) => v.id)));
+      })
+      .catch((err: unknown) => {
+        if (isCancelled) return;
+        setFleet([]);
+        setWorkOrders([]);
+        setExpandedAssetIds(new Set());
+        setFleetError(
+          err instanceof Error ? err.message : 'Impossible de charger les actifs réels de maintenance.'
+        );
+      })
+      .finally(() => {
+        if (!isCancelled) {
+          setIsLoadingFleet(false);
+        }
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [isDemoMode]);
   const [feedbackNotification, setFeedbackNotification] = useState<string | null>(null);
 
   const [issueModalItem, setIssueModalItem] = useState<{
@@ -396,6 +478,8 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
     <MaintenanceContext.Provider
       value={{
         fleet,
+        isLoadingFleet,
+        fleetError,
         setFleet,
         filteredFleet,
         filters,

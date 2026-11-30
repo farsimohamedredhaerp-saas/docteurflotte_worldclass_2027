@@ -7,6 +7,9 @@ import type { SubsystemType, VehicleAssetRecord } from '../types';
 
 export function RulMatrixGrid() {
   const {
+    fleet,
+    isLoadingFleet,
+    fleetError,
     filteredFleet,
     expandedAssetIds,
     toggleAssetExpand,
@@ -19,6 +22,61 @@ export function RulMatrixGrid() {
     setSelectedProofSubsystem(subsystem);
     setSelectedProofAsset(asset);
   };
+
+  if (isLoadingFleet) {
+    return (
+      <div
+        style={{
+          background: 'var(--df-bg-surface-1)',
+          border: '1px solid var(--df-border-subtle)',
+          borderRadius: 'var(--df-radius-md)',
+          padding: '48px 20px',
+          textAlign: 'center',
+          color: 'var(--df-text-secondary)',
+        }}
+      >
+        <p style={{ margin: 0, fontSize: '14px' }}>
+          Chargement des actifs véhicules réels...
+        </p>
+      </div>
+    );
+  }
+
+  if (fleetError) {
+    return (
+      <div
+        style={{
+          background: 'rgba(239, 68, 68, 0.08)',
+          border: '1px solid rgba(239, 68, 68, 0.3)',
+          borderRadius: 'var(--df-radius-md)',
+          padding: '32px 20px',
+          textAlign: 'center',
+          color: '#fca5a5',
+        }}
+      >
+        <p style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>{fleetError}</p>
+      </div>
+    );
+  }
+
+  if (fleet.length === 0) {
+    return (
+      <div
+        style={{
+          background: 'var(--df-bg-surface-1)',
+          border: '1px solid var(--df-border-subtle)',
+          borderRadius: 'var(--df-radius-md)',
+          padding: '48px 20px',
+          textAlign: 'center',
+          color: 'var(--df-text-secondary)',
+        }}
+      >
+        <p style={{ margin: 0, fontSize: '14px' }}>
+          Aucun actif véhicule enregistré dans votre flotte. Ajoutez vos véhicules depuis la page /assets pour afficher leur suivi de maintenance réel.
+        </p>
+      </div>
+    );
+  }
 
   if (filteredFleet.length === 0) {
     return (

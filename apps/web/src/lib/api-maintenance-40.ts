@@ -1,5 +1,11 @@
 import {
   calculateRul,
+  AssetCategory,
+  MeterType,
+  WorkOrderPriority,
+  WorkOrderStatus,
+  type Asset,
+  type WorkOrder,
   type RulCalculationInput,
   type RulCalculationResult,
   type SubsystemType,
@@ -1422,3 +1428,153 @@ export const INITIAL_PURCHASE_ORDERS: PurchaseOrderRecord[] = [
   },
 ];
 
+// 8. MAPPERS POUR ACTIFS ET ORDRES DE TRAVAIL RÉELS (API POSTGRESQL)
+function mapContractCategoryTo40(category: AssetCategory): AssetCategory40 {
+  switch (category) {
+    case AssetCategory.HEAVY_TRUCK:
+      return 'HEAVY_TRUCK';
+    case AssetCategory.CONSTRUCTION_EQUIPMENT:
+      return 'CONSTRUCTION_MACHINERY_BTP';
+    case AssetCategory.INDUSTRIAL_MACHINE:
+    case AssetCategory.TECHNICAL_DEVICE:
+      return 'GENERATOR';
+    default:
+      return 'LIGHT_COMMERCIAL';
+  }
+}
+
+export function mapRealAssetToMaintenanceRecord(asset: Asset): VehicleAssetRecord {
+  const isHoursMeter = asset.primaryMeterType === MeterType.ENGINE_HOURS;
+  const currentMeter = Number(asset.currentMeterValue ?? 0);
+  const currentOdometerKm = isHoursMeter ? 0 : currentMeter;
+  const currentEngineHours = isHoursMeter ? currentMeter : 0;
+  const assetCategory = mapContractCategoryTo40(asset.category);
+
+  const defaultInterval = isHoursMeter ? 500 : 30000;
+  const oemInterval =
+    asset.maintenanceIntervalValue && asset.maintenanceIntervalValue > 0
+      ? Number(asset.maintenanceIntervalValue)
+      : defaultInterval;
+
+  const deltaMeter =
+    typeof asset.nextMaintenanceMeterValue === 'number'
+      ? Math.max(0, oemInterval - (asset.nextMaintenanceMeterValue - currentMeter))
+      : currentMeter % oemInterval;
+
+  const subsystemsList: SubsystemType[] = [
+    'ENGINE',
+    'HYDRAULICS',
+    'TRANSMISSION',
+    'BRAKES_APS',
+    'COOLING',
+    'FILTRATION',
+    'TIRES_TRACKS',
+  ];
+
+  const subsystems: Partial<Record<SubsystemType, RulCalculationResult>> = {};
+  for (const sub of subsystemsList) {
+    const scale =
+      sub === 'FILTRATION'
+        ? 0.5
+        : sub === 'ENGINE'
+        ? 1
+        : sub === 'TRANSMISSION'
+        ? 3
+        : 2;
+
+    const intervalKm = isHoursMeter ? 30000 * scale : Math.round(oemInterval * scale);
+    const intervalHours = isHoursMeter ? Math.round(oemInterval * scale) : 500 * scale;
+    const deltaKm = isHoursMeter ? 0 : Math.min(intervalKm, Math.round(deltaMeter));
+    const deltaHours = isHoursMeter ? Math.min(intervalHours, Math.round(deltaMeter)) : 0;
+
+    subsystems[sub] = calculateRul({
+      subsystem: sub,
+      severeDutyFactor: 1.0,
+      oemIntervalKm: intervalKm,
+      oemIntervalEngineHours: intervalHours,
+      oemIntervalDays: 180,
+      deltaOdometerKm: deltaKm,
+      deltaEngineHours: deltaHours,
+      deltaDays: 0,
+      idleHours: 0,
+      avgDailyKm: 150,
+      avgDailyEngineHours: 6,
+      sensors: [],
+      dtcs: [],
+    });
+  }
+
+  const typedSubsystems = subsystems as Record<SubsystemType, RulCalculationResult>;
+  const healthScores = Object.values(typedSubsystems).map((s) => 100 - s.wearIndexPercent);
+  const globalHealthScore = Math.max(
+    0,
+    Math.min(100, Math.round(healthScores.reduce((a, b) => a + b, 0) / healthScores.length))
+  );
+
+  const createdYear = asset.createdAt ? new Date(asset.createdAt).getFullYear() : new Date().getFullYear();
+
+  return {
+    id: asset.id,
+    vin: asset.code || asset.id,
+    registrationNumber: asset.code || asset.name,
+    assetCategory,
+    make: asset.brand || asset.name,
+    model: asset.model || asset.name,
+    year: asset.year || createdYear,
+    engineModel: asset.boundDevice?.model || (isHoursMeter ? 'Compteur horaire' : 'Compteur kilométrique'),
+    protocolType:
+      assetCategory === 'HEAVY_TRUCK' || assetCategory === 'CONSTRUCTION_MACHINERY_BTP'
+        ? 'SAE_J1939'
+        : 'OBD2_CAN',
+    currentOdometerKm,
+    currentEngineHours,
+    idleHours: 0,
+    avgDailyKm: 150,
+    avgDailyEngineHours: 6,
+    severeDutyFactor: 1.0,
+    globalHealthScore,
+    subsystems: typedSubsystems,
+    activeDtcs: [],
+  };
+}
+
+export function mapRealWorkOrderToMaintenanceItem(
+  wo: WorkOrder,
+  assetsById: Map<string, Asset>
+): MaintenanceWorkOrderItem {
+  const linkedAsset = assetsById.get(wo.assetId);
+  const priorityMap: Record<WorkOrderPriority, MaintenanceWorkOrderItem['priority']> = {
+    [WorkOrderPriority.CRITICAL]: 'P1_IMMOBILIZATION',
+    [WorkOrderPriority.HIGH]: 'P2_URGENT_48H',
+    [WorkOrderPriority.MEDIUM]: 'P3_SCHEDULED',
+    [WorkOrderPriority.LOW]: 'P3_SCHEDULED',
+  };
+  const statusMap: Record<WorkOrderStatus, MaintenanceWorkOrderItem['status']> = {
+    [WorkOrderStatus.DRAFT]: 'DRAFT',
+    [WorkOrderStatus.SCHEDULED]: 'OPEN',
+    [WorkOrderStatus.IN_PROGRESS]: 'IN_PROGRESS',
+    [WorkOrderStatus.COMPLETED]: 'COMPLETED',
+    [WorkOrderStatus.CANCELLED]: 'COMPLETED',
+  };
+
+  return {
+    id: wo.id,
+    workOrderNumber: `OT-${wo.id.slice(0, 8).toUpperCase()}`,
+    vehicleId: wo.assetId,
+    vehicleRegistration: wo.assetCode || linkedAsset?.code || wo.assetId,
+    vehicleModel:
+      wo.assetName ||
+      (linkedAsset ? `${linkedAsset.brand || ''} ${linkedAsset.model || linkedAsset.name}`.trim() : 'Actif'),
+    triggerSource: 'PREVENTIVE_KM_HOURS',
+    priority: priorityMap[wo.priority] || 'P3_SCHEDULED',
+    status: statusMap[wo.status] || 'OPEN',
+    subsystem: 'ENGINE',
+    title: wo.title,
+    description: wo.description || '',
+    estimatedCostDzd: Number(wo.totalCost ?? wo.laborCost ?? 0),
+    downtimeHours: Number(wo.downtimeHours ?? wo.estimatedLaborHours ?? 0),
+    partsRequired: wo.oemPartReference ? [wo.oemPartReference] : [],
+    assignedTechnician: wo.assignedTo || 'Non assigné',
+    createdAt: wo.createdAt ? wo.createdAt.replace('T', ' ').substring(0, 16) : '',
+  };
+}
