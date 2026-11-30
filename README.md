@@ -1,168 +1,74 @@
-# DocteurFlotte 2027 — Plateforme Souveraine de Maintenance 5.0 & Télémétrie IoT
+# DocteurFlotte ? Enterprise Fleet Intelligence & Operational Governance
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Version-3.1_World--Class-blue?style=for-the-badge" alt="Version 3.1" />
-  <img src="https://img.shields.io/badge/Next.js-15_App_Router-black?style=for-the-badge&logo=next.js" alt="Next.js 15" />
-  <img src="https://img.shields.io/badge/NestJS-10-E0234E?style=for-the-badge&logo=nestjs" alt="NestJS" />
-  <img src="https://img.shields.io/badge/PostgreSQL-16_%2F_TimescaleDB-336791?style=for-the-badge&logo=postgresql" alt="PostgreSQL TimescaleDB" />
-  <img src="https://img.shields.io/badge/Loi_18--07-ANPDP_Souveraineté-green?style=for-the-badge" alt="Loi 18-07" />
-  <img src="https://img.shields.io/badge/Algérie-58_Wilayas_Calibrées-006233?style=for-the-badge" alt="58 Wilayas" />
-</p>
+Enterprise-grade multi-tenant SaaS platform for operational fleet management, predictive maintenance orchestration, telematics ingestion, and financial control.
 
 ---
 
-## 🚀 Présentation du Produit
+## Overview
 
-**DocteurFlotte** est la plateforme SaaS multi-tenant souveraine de référence en Algérie pour la gestion de flotte, le contrôle de gestion et la **Maintenance 5.0** (prescriptive et déterministe). 
+**DocteurFlotte** unifies real-time vehicle telematics, preventive and predictive maintenance workflows, inventory & parts procurement, and financial governance in a single modular platform built for high-reliability fleet operations.
 
-Conçue pour surpasser les standards mondiaux (Samsara, Geotab) grâce à une adaptation native aux réalités du terrain algérien (chaleur saharienne jusqu'à 49 °C, poussières de silice abrasives, corridors logistiques des 58 Wilayas, conformité fiscale DGI et barèmes ENACTA).
+### Core Capabilities
 
----
-
-## ⚙️ Le Paradigme de la « Maintenance 5.0 »
-
-Contrairement au pistage passif 4.0 qui se contente de positionner des points sur une carte, **DocteurFlotte transforme chaque signal télématique en arbitrage économique prescriptif en Dinars Algériens (DZD)** :
-
-| Génération | Approche | Limite | DocteurFlotte 5.0 |
-| :--- | :--- | :--- | :--- |
-| **1.0 Réactive** | Casse sur route | Dépannage d'urgence, immobilisation lourde | ❌ Dépassé |
-| **2.0 Préventive aveugle** | Intervalles fixes (ex: vidange tous les 10 000 km) | Lubrifiants viables jetés prématurément | ❌ Dépassé |
-| **3.0 Conditionnelle** | Voyants tableau de bord (>95 °C) | Alerte tardive, micro-usure déjà amorcée | ❌ Dépassé |
-| **4.0 Prédictive statistique** | Modèles ML probabilistes boîte noire | Faux positifs fréquents, zéro chiffrage financier | ❌ Dépassé |
-| **5.0 Prescriptive souveraine** | **Physique déterministe (0 DA de capteurs)** | **Arbitrage financier SAD → ADS & Jumeau Numérique** | ✅ **Standard DocteurFlotte** |
+- **Multi-Tenant Operational Platform** ? Strict tenant isolation and role-based access control across web and API workspaces.
+- **Vendor-Agnostic Telematics** ? Unified ingestion pipeline supporting standard automotive and heavy-duty protocols alongside major telematics gateways.
+- **Maintenance & Asset Lifecycle** ? Preventive scheduling, work order management, parts & warehouse inventory control, and asset health tracking.
+- **Decision & Governance Engine** ? Auditable operational workflows with separation of duties, dispatch validation, and outcome verification.
+- **Trilingual Workspace** ? Full support for French, Arabic (RTL), and English.
 
 ---
 
-## 🌟 Les 7 Innovations de Rupture Déployées
-
-### 1. 🧬 Jumeau Numérique Déterministe (6 Organes & 58 Wilayas)
-Modélisation physique explicable (XAI) sans boîte noire des 6 organes critiques d'usure :
-- **`ENGINE_OIL`** : Cinétique d'oxydation d'Arrhenius ($E_a/R = 6\,500\text{ K}$, sévérité thermique et viscosité).
-- **`BATTERY_CRANKING`** : SOH dynamique CVHI par chute de tension minimale de démarrage ($V_{\text{min}} > 9.60\text{ V}$).
-- **`BRAKE_PADS`** : Loi tribologique d'Archard basée sur l'énergie cinétique dissipée ($W = \frac{1}{2}m\Delta v^2$) et déclivité routière.
-- **`COOLING_SYSTEM`** : Modèle différentiel thermique EWMA ($\Delta T = |T_{\text{huile}} - T_{\text{eau}}|$) pour prévenir le voilage culasse.
-- **`DPF_FILTER`** : Bilan massique d'accumulation de suie et contre-pression d'échappement (mbar).
-- **`TRANSMISSION_DRIVETRAIN`** : Micro-glissement sous couple J1939 et cisaillement du fluide de pont $80\text{W}90$.
-
-### 2. ⚖️ Arbitrage Financier SAD → ADS en Dinars Algériens (DZD)
-- Arbitrage automatique : **Coût d'Action Immédiate en Atelier vs Risque Financier d'Inaction** (casse moteur, pénalités de retard, immobilisation).
-- Forfait de remorquage saharien réaliste (**75 000 DZD** Grand Sud vs **35 000 DZD** Tell).
-- Calcul opposable de l'Économie Nette (DZD), du ratio de ROI, avec suggestion d'actifs de substitution de la flotte.
-
-### 3. 🛡️ Huissier Juridique CUSUM Anti-Fraude Carburant
-- Détection des siphonnages par carte de contrôle CUSUM (Cumulative Sum Control Chart).
-- Compensation topographique Valhalla éliminant les faux positifs dus au dévers routier (cols des Caravanes, gorges de la Chiffa).
-- Génération automatique de procès-verbaux infalsifiables (`PV-CUSUM-*`) opposables en commission de discipline.
-
-### 4. 📄 Scanner OCR Naftal & Réconciliation Télématique
-- Capture et traitement d'images de reçus de carburant Naftal froissés ou dégradés.
-- Extraction automatique des litres, station, Wilaya et montant DZD.
-- Réconciliation croisée immédiate avec les flux télématiques Traccar pour détecter les anomalies de litrage.
-
-### 5. 🎙️ Assistant Vocal d'Atelier (Darja Phonétique & Français)
-- Conçu pour les mécaniciens et chefs d'atelier en combinaison de travail.
-- Commandes vocales en arabe dialectal algérien (*« choufli zit el moteur »*, *« aatini l'batterie »*) et français technique.
-- Short-circuit SQL déterministe sous les **50 ms** sans dépendance externe.
-
-### 6. 📚 Coffre RAG RMI Hybride (62 Manuels Constructeurs)
-- Indexation multi-constructeurs officielle (Renault Trucks, MAN TGX, Mercedes Actros, Shacman, Hino, Isuzu, Caterpillar).
-- Recherche hybride BM25 (`tsvector`) + trigrammes PostgreSQL (`pg_trgm`) sur les pièces OEM et codes DTC / SPN-FMI.
-
-### 7. 🗺️ Cockpit Haute Densité MapLibre & DVIR PWA Offline-First
-- Cartographie vectorielle souveraine sans dépendance Google Maps.
-- Fiches d'inspection pré/post-trajet DVIR utilisables 100% hors-ligne dans les zones blanches du Sud saharien avec synchronisation horodatée dès retour réseau.
-
----
-
-## 🧱 Architecture du Monorepo
+## Repository Structure
 
 ```text
 docteurflotte_worldclass_2027/
-├── apps/
-│   ├── api/                    # Backend NestJS 10 (Port 3001)
-│   │   ├── src/digital-twin/   # Jumeau numérique 6 organes & arbitrage financier
-│   │   ├── src/fleet-intel/    # Algorithmes CUSUM, modèles physiques & PV
-│   │   ├── src/fuel-scanner/   # OCR Naftal & réconciliation factures
-│   │   ├── src/sovereign-rag/  # Coffre 62 manuels RMI & indexation BM25
-│   │   └── src/workshop-voice/ # Assistant vocal atelier (Darja/FR)
-│   └── web/                    # Frontend Next.js 15 App Router (Port 3000)
-│       ├── src/app/            # Cockpits (/digital-twin, /live-cockpit, /dvir...)
-│       ├── src/components/     # Composants atomiques & design system
-│       └── src/lib/            # i18n trilingue (FR/AR RTL/EN), preuves mathématiques
-├── packages/
-│   └── contracts/              # Schémas Zod, interfaces partagées & profils 58 Wilayas
-├── infra/
-│   └── compose.yaml            # PostgreSQL 16 / TimescaleDB, Redis 7, Traccar 6
-└── scripts/                    # Scripts d'amorçage, benchmarks & garde-fous de sécurité
+??? apps/
+?   ??? api/            # NestJS backend API
+?   ??? web/            # Next.js App Router web application
+??? packages/
+?   ??? contracts/      # Shared TypeScript contracts & validation schemas
+??? infra/              # Local development infrastructure definitions
 ```
 
 ---
 
-## 🔒 Souveraineté & Conformité (Loi 18-07 ANPDP)
+## Local Development
 
-- **Hébergement National Souverain :** Base de données hébergée localement sur le territoire algérien.
-- **Anonymisation Matérielle Stricte :** Zéro fuite de données personnelles (PII) vers des tiers (Flespi, cartographie externe, LLMs cloud).
-- **Isolation Multi-Tenant :** RLS PostgreSQL Fail-Closed (`df_tenant_role`) garantissant l'étanchéité stricte entre flottes clientes.
-- **Réglementation Fiscale & ENACTA :** Factures conformes DGI (NIF, NIS, RC, AI, Timbre fiscal) et barèmes de sécurité routière algériens.
+### Prerequisites
 
----
+- **Node.js** >= 20
+- **pnpm** >= 11
+- **Docker** & **Docker Compose**
 
-## 🛠️ Démarrage Rapide
+### Setup
 
-### Prérequis
-- **Node.js** : v20+ ou v24+
-- **pnpm** : v9+
-- **Docker & Docker Compose**
-
-### 1. Installation des dépendances
 ```bash
+# 1. Install workspace dependencies
 pnpm install
-```
 
-### 2. Démarrage de l'infrastructure locale isolée
-```bash
+# 2. Start local infrastructure services
 docker compose -f infra/compose.yaml up -d
-```
-*Services démarrés : PostgreSQL (Port 5434), Redis (Port 6380), Traccar (Port 8085).*
 
-### 3. Compilation des contrats partagés
-```bash
+# 3. Build shared packages
 pnpm --filter @docteurflotte/contracts build
+
+# 4. Run applications in development mode
+pnpm dev:api
+pnpm dev:web
 ```
 
-### 4. Lancement en développement
+### Quality Checks
 
 ```bash
-# Backend NestJS (Port 3001)
-pnpm --filter @docteurflotte/api dev
-
-# Frontend Next.js 15 (Port 3000)
-pnpm --filter @docteurflotte/web dev
-```
-
----
-
-## 🧪 Suites de Tests & Assurance Qualité
-
-Le projet maintient une politique de **100 % de suites vertes** sans dérogation :
-
-```bash
-# Vérification TypeScript stricte
-pnpm --filter @docteurflotte/web typecheck
-
-# Tests unitaires Frontend (Vitest — 21 tests)
-pnpm --filter @docteurflotte/web test
-
-# Tests d'intégration Backend (Jest — 33 suites, 264 tests)
-pnpm --filter @docteurflotte/api test
-
-# Build de production complet
+pnpm lint
+pnpm typecheck
+pnpm test
 pnpm build
 ```
 
 ---
 
-## 📜 Licence & Propriété Intellectuelle
+## License & Confidentiality
 
-© 2026-2027 **DocteurFlotte** — Tous droits réservés.  
-Plateforme Souveraine de Maintenance 5.0 et Télémétrie Déterministe pour le Marché Algérien.
+? 2026?2027 **DocteurFlotte**. All rights reserved.  
+Proprietary and confidential software. Unauthorized copying, distribution, or disclosure is strictly prohibited.
