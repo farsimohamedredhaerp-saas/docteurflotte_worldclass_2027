@@ -24,8 +24,8 @@ export function TechnicalFilterRail() {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <IconSlidersHorizontal size={16} className="text-indigo-400" />
-        <span style={{ fontSize: '13px', fontWeight: 700, color: '#fff' }}>
+        <IconSlidersHorizontal size={16} style={{ color: 'var(--df-brand-primary)' }} />
+        <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--df-text-main)' }}>
           Filtres Techniques & Diagnostic :
         </span>
         <span style={{ fontSize: '12px', color: 'var(--df-text-muted)' }}>
@@ -43,10 +43,10 @@ export function TechnicalFilterRail() {
               setFilters((prev) => ({ ...prev, category: e.target.value as TechnicalFilters['category'] }))
             }
             style={{
-              background: 'var(--df-bg-surface-2)',
+              background: 'var(--df-bg-surface-1)',
               border: '1px solid var(--df-border-medium)',
               borderRadius: '6px',
-              color: '#fff',
+              color: 'var(--df-text-main)',
               fontSize: '12px',
               padding: '5px 8px',
             }}
@@ -67,10 +67,10 @@ export function TechnicalFilterRail() {
               setFilters((prev) => ({ ...prev, severity: e.target.value as TechnicalFilters['severity'] }))
             }
             style={{
-              background: 'var(--df-bg-surface-2)',
+              background: 'var(--df-bg-surface-1)',
               border: '1px solid var(--df-border-medium)',
               borderRadius: '6px',
-              color: '#fff',
+              color: 'var(--df-text-main)',
               fontSize: '12px',
               padding: '5px 8px',
             }}
@@ -91,10 +91,10 @@ export function TechnicalFilterRail() {
               setFilters((prev) => ({ ...prev, subsystem: e.target.value as TechnicalFilters['subsystem'] }))
             }
             style={{
-              background: 'var(--df-bg-surface-2)',
+              background: 'var(--df-bg-surface-1)',
               border: '1px solid var(--df-border-medium)',
               borderRadius: '6px',
-              color: '#fff',
+              color: 'var(--df-text-main)',
               fontSize: '12px',
               padding: '5px 8px',
             }}

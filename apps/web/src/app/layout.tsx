@@ -58,7 +58,7 @@ export default async function RootLayout({
             __html: `
               try {
                 var savedTheme = localStorage.getItem('df_theme');
-                var activeTheme = savedTheme === 'light' ? 'light' : 'dark';
+                var activeTheme = savedTheme === 'dark' ? 'dark' : 'light';
                 document.documentElement.classList.add(activeTheme);
                 document.documentElement.setAttribute('data-theme', activeTheme);
               } catch (e) {}

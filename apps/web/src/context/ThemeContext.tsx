@@ -13,13 +13,13 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>('dark');
+  const [theme, setThemeState] = useState<Theme>('light');
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     // Lecture du thème persisté (défaut 'dark' cockpit industriel souverain)
     const saved = localStorage.getItem('df_theme') as Theme | null;
-    const initialTheme: Theme = saved === 'light' ? 'light' : 'dark';
+    const initialTheme: Theme = saved === 'dark' ? 'dark' : 'light';
 
     setThemeState(initialTheme);
     applyTheme(initialTheme);

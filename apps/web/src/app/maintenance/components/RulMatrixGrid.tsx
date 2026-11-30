@@ -175,7 +175,7 @@ export function RulMatrixGrid() {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontFamily: "'JetBrains Mono', monospace",
+                    fontFamily: "'JetBrains Mono', monospace", fontVariantNumeric: 'tabular-nums',
                     fontWeight: 800,
                     fontSize: '13px',
                   }}
@@ -186,10 +186,10 @@ export function RulMatrixGrid() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span
                       style={{
-                        fontFamily: "'JetBrains Mono', monospace",
+                        fontFamily: "'JetBrains Mono', monospace", fontVariantNumeric: 'tabular-nums',
                         fontWeight: 800,
                         fontSize: '14px',
-                        color: '#fff',
+                        color: 'var(--df-text-main)',
                       }}
                     >
                       {vehicle.registrationNumber}
@@ -197,8 +197,8 @@ export function RulMatrixGrid() {
                     <span
                       style={{
                         fontSize: '11px',
-                        background: 'rgba(99, 102, 241, 0.15)',
-                        color: '#a5b4fc',
+                        background: 'var(--df-bg-surface-2)',
+                        color: 'var(--df-text-secondary)', border: '1px solid var(--df-border-subtle)',
                         padding: '2px 6px',
                         borderRadius: '4px',
                         fontWeight: 600,
@@ -219,7 +219,7 @@ export function RulMatrixGrid() {
                   <div style={{ fontSize: '10px', color: 'var(--df-text-muted)', textTransform: 'uppercase' }}>
                     Organe le plus critique :
                   </div>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: mostCritical[1].status === 'CRITICAL_OVERDUE' ? '#EF4444' : '#F59E0B' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: mostCritical[1].status === 'CRITICAL_OVERDUE' ? 'var(--df-status-critical)' : 'var(--df-status-warning)', fontVariantNumeric: 'tabular-nums' }}>
                     {mostCritical[0].replace('_', ' ')} : {mostCritical[1].rulRemainingHours?.toFixed(1) ?? '--'} h ({mostCritical[1].rulRemainingKm?.toFixed(0) ?? '--'} km)
                   </div>
                 </div>
@@ -231,9 +231,9 @@ export function RulMatrixGrid() {
                     handleOpenProof(vehicle, mostCritical[0]);
                   }}
                   style={{
-                    background: 'rgba(56, 189, 248, 0.12)',
-                    border: '1px solid rgba(56, 189, 248, 0.3)',
-                    color: '#7dd3fc',
+                    background: 'var(--df-bg-surface-1)',
+                    border: '1px solid var(--df-border-medium)',
+                    color: 'var(--df-brand-primary)',
                     borderRadius: '6px',
                     padding: '6px 10px',
                     fontSize: '11px',
@@ -308,9 +308,9 @@ export function RulMatrixGrid() {
                       </div>
 
                       <div style={{ fontSize: '11px', color: 'var(--df-text-secondary)', fontFamily: "'JetBrains Mono', monospace" }}>
-                        <div>RUL : <strong style={{ color: '#fff' }}>{subData.rulRemainingHours?.toFixed(1) ?? '--'} h</strong></div>
-                        <div>Km : <strong style={{ color: '#fff' }}>{subData.rulRemainingKm?.toFixed(0) ?? '--'} km</strong></div>
-                        <div>P_fail (30j) : <strong style={{ color: subData.failureProbability30d > 0.4 ? '#EF4444' : '#10B981' }}>{(subData.failureProbability30d * 100).toFixed(0)}%</strong></div>
+                        <div>RUL : <strong style={{ color: 'var(--df-text-main)' }}>{subData.rulRemainingHours?.toFixed(1) ?? '--'} h</strong></div>
+                        <div>Km : <strong style={{ color: 'var(--df-text-main)' }}>{subData.rulRemainingKm?.toFixed(0) ?? '--'} km</strong></div>
+                        <div>P_fail (30j) : <strong style={{ color: subData.failureProbability30d > 0.4 ? 'var(--df-status-critical)' : 'var(--df-status-ok)' }}>{(subData.failureProbability30d * 100).toFixed(0)}%</strong></div>
                       </div>
 
                       <button
@@ -319,7 +319,7 @@ export function RulMatrixGrid() {
                         style={{
                           background: 'transparent',
                           border: 'none',
-                          color: '#38bdf8',
+                          color: 'var(--df-brand-primary)', fontWeight: 600,
                           fontSize: '10px',
                           textAlign: 'left',
                           padding: '2px 0 0',
