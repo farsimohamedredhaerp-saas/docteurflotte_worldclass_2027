@@ -339,8 +339,8 @@ export function DbcFrameInspector() {
                 <tr key={idx} style={{ borderBottom: '1px solid var(--df-border-subtle)' }}>
                   <td style={{ padding: '10px 12px', fontWeight: 600, color: 'var(--df-text-main)' }}>{sig.name}</td>
                   <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-brand-primary)' }}>{sig.spn ?? '--'}</td>
-                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-text-secondary)' }}>{sig.raw}</td>
-                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: 'var(--df-status-ok)' }}>{sig.physical.toFixed(2)}</td>
+                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-text-secondary)' }}>{sig.rawValue}</td>
+                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: 'var(--df-status-ok)' }}>{sig.physicalValue.toFixed(2)}</td>
                   <td style={{ padding: '10px 12px', color: 'var(--df-text-secondary)' }}>{sig.unit}</td>
                 </tr>
               ))}
