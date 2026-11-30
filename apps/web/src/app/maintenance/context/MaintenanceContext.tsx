@@ -139,14 +139,23 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
     setIsLoadingFleet(true);
     setFleetError(null);
 
-    Promise.all([
-      fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/maintenance/fleet-rul`, { headers: { Authorization: `Bearer ${session.token}` } })
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+    const authHeaders = { Authorization: `Bearer ${session.token}` };
+    const safeGet = (path: string) =>
+      fetch(`${apiUrl}${path}`, { headers: authHeaders })
         .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
+        .catch(() => null);
+
+    Promise.all([
+      safeGet('/maintenance/fleet-rul'),
       AssetClient.listAssets(session.token),
       AssetClient.listWorkOrders(session.token).catch(() => []),
+      safeGet('/parts/warehouses'),
+      safeGet('/parts/items'),
+      safeGet('/parts/stock-levels'),
+      safeGet('/parts/purchase-orders'),
     ])
-      .then(([serverRul, realAssets, realWorkOrders]) => {
+      .then(([serverRul, realAssets, realWorkOrders, rawWarehouses, rawPartItems, rawStockLevels, rawPos]) => {
         if (isCancelled) return;
         const assetsById = new Map(realAssets.map((a) => [a.id, a]));
         const mappedFleet: VehicleAssetRecord[] = Array.isArray(serverRul?.assets) ? (serverRul.assets as VehicleAssetRecord[]) : realAssets.map(mapRealAssetToMaintenanceRecord);
@@ -156,6 +165,85 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
         setFleet(mappedFleet);
         setWorkOrders(mappedWorkOrders);
         setExpandedAssetIds(new Set(mappedFleet.slice(0, 2).map((v) => v.id)));
+
+        // Mapping réel Magasins & Stocks /parts/*
+        const whList: WarehouseStoreItem[] = Array.isArray(rawWarehouses)
+          ? rawWarehouses.map((w: Record<string, unknown>, idx: number) => ({
+              id: String(w.id),
+              code: String(w.code || ''),
+              name: String(w.name || ''),
+              locationWilaya: w.wilayaCode != null ? `Wilaya ${w.wilayaCode}` : 'Algérie',
+              address: String(w.address || ''),
+              managerName: String(w.managerName || 'Non assigné'),
+              isCentralHub: idx === 0,
+              isActive: w.isActive !== false,
+            }))
+          : [];
+        const whMap = new Map(whList.map((w) => [w.id, w]));
+
+        const itemsById = new Map<string, Record<string, unknown>>();
+        if (Array.isArray(rawPartItems)) {
+          for (const item of rawPartItems as Array<Record<string, unknown>>) {
+            itemsById.set(String(item.id), item);
+          }
+        }
+
+        const mappedInventory: PartInventoryItemRecord[] = Array.isArray(rawStockLevels)
+          ? (rawStockLevels as Array<Record<string, unknown>>).map((sl) => {
+              const part = itemsById.get(String(sl.partId)) || {};
+              const wh = whMap.get(String(sl.warehouseId));
+              const onHand = Number(sl.quantityOnHand ?? 0);
+              const reserved = Number(sl.quantityReserved ?? 0);
+              const avail = Number(sl.quantityAvailable ?? Math.max(0, onHand - reserved));
+              const minThresh = Number(sl.reorderPoint ?? part.reorderPointQuantity ?? 5);
+              const status: PartInventoryItemRecord['status'] =
+                avail <= 0 ? 'OUT_OF_STOCK' : avail <= minThresh ? 'LOW_STOCK_ALERT' : 'IN_STOCK';
+              const brands = Array.isArray(part.oemBrandCompatibility) ? part.oemBrandCompatibility : [];
+              return {
+                id: String(sl.id),
+                warehouseId: String(sl.warehouseId),
+                warehouseCode: wh?.code || String(sl.warehouseName || 'DEPOT'),
+                partId: String(sl.partId),
+                internalSku: String(sl.partNumber || part.partNumber || ''),
+                partName: String(sl.partDesignation || part.designation || ''),
+                oemReference: String(sl.partNumber || part.partNumber || ''),
+                oemBrand: String(brands[0] || 'OEM'),
+                category: String(part.category || 'GENERAL'),
+                quantityOnHand: onHand,
+                quantityReserved: reserved,
+                quantityAvailable: avail,
+                minimumStockThreshold: minThresh,
+                reorderQuantity: Math.max(1, minThresh * 2),
+                binLocation: String(sl.locationBin || '—'),
+                averageUnitCostDzd: Number(part.averageWeightedCostDzd ?? 0),
+                lastRestockDate: sl.updatedAt ? String(sl.updatedAt).substring(0, 10) : '',
+                status,
+              };
+            })
+          : [];
+
+        const mappedPos: PurchaseOrderRecord[] = Array.isArray(rawPos)
+          ? (rawPos as Array<Record<string, unknown>>).map((po) => ({
+              id: String(po.id),
+              poNumber: String(po.poNumber || po.id),
+              warehouseId: String(po.warehouseId || whList[0]?.id || ''),
+              warehouseCode: whMap.get(String(po.warehouseId || ''))?.code || whList[0]?.code || 'DEPOT',
+              warehouseName: whMap.get(String(po.warehouseId || ''))?.name || whList[0]?.name || 'Dépôt principal',
+              supplierName: String(po.supplierName || ''),
+              supplierNif: String(po.supplierNif || ''),
+              status: (String(po.status || 'ORDERED') as PurchaseOrderRecord['status']),
+              totalAmountDzd: Number(po.totalAmountDzd ?? 0),
+              expectedDeliveryDate: po.expectedDeliveryDate ? String(po.expectedDeliveryDate).substring(0, 10) : '',
+              createdFromAlert: Boolean(po.createdFromAlert),
+              notes: po.notes ? String(po.notes) : undefined,
+              createdAt: po.createdAt ? String(po.createdAt).replace('T', ' ').substring(0, 16) : '',
+              items: Array.isArray(po.items) ? (po.items as PurchaseOrderRecord['items']) : [],
+            }))
+          : [];
+
+        setWarehouses(whList);
+        setInventoryItems(mappedInventory);
+        setPurchaseOrders(mappedPos);
       })
       .catch((err: unknown) => {
         if (isCancelled) return;
@@ -340,6 +428,23 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
         })
       );
 
+      if (!isDemoMode && targetWo) {
+        const token = AuthClient.getSession().token;
+        if (token) {
+          const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+          fetch(`${apiUrl}/parts/consumptions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({
+              workOrderId: targetWo.id,
+              assetId: targetWo.vehicleId,
+              partId: targetItem.partId,
+              warehouseId: targetItem.warehouseId,
+              quantityConsumed: qty,
+            }),
+          }).catch(() => undefined);
+        }
+      }
       setIssueModalItem(null);
       triggerNotification(
         `Succès : ${qty} unité(s) de ${targetItem.partName} allouée(s) à ${woNum}. Bon de sortie ${newMovement.referenceDocNumber} généré.`
@@ -401,6 +506,17 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
         })
       );
 
+      if (!isDemoMode) {
+        const token = AuthClient.getSession().token;
+        if (token) {
+          const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+          fetch(`${apiUrl}/parts/purchase-orders/${encodeURIComponent(poId)}/receive`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ warehouseId: po.warehouseId }),
+          }).catch(() => undefined);
+        }
+      }
       setStockMovements((prev) => [...newMovements, ...prev]);
       triggerNotification(
         `Réception BL enregistrée : ${totalItemsAdded} articles intégrés en rayon pour ${po.warehouseName}. Bon ${po.poNumber} soldé.`
