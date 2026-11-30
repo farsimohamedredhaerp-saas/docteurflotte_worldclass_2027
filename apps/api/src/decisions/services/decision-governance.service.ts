@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import { PoolClient } from 'pg';
 import { WorkOrderPriority, WorkOrderStatus } from '@docteurflotte/contracts';
 import { DatabaseService, runInTenantContext } from '../../database/database.service';
+import { MaintenanceFleetRulService, FleetRulAssetRecord } from '../../maintenance/maintenance-fleet-rul.service';
 import { DispatchDecisionResult, WorkOrderGenerated } from '../../fleet-intelligence/dto/dispatch-decision.dto';
 
 export type DecisionHistoryActionType =
@@ -300,7 +301,7 @@ export class DecisionGovernanceService {
   async evaluateTenantDispatch(
     tenantId: string,
     actor: GovernanceActor,
-    dto: { scenario?: string; assetId?: string; missionId?: string } = {},
+    dto: { scenario?: string; assetId?: string; missionId?: string; distanceKm?: number } = {},
   ): Promise<DispatchDecisionResult & { decisionRecordId?: string; decisionCode?: string }> {
     if (!this.db) {
       throw new Error('DatabaseService est requis pour évaluer le dispatch réel du tenant.');
@@ -364,6 +365,21 @@ export class DecisionGovernanceService {
         await client.query('ROLLBACK TO SAVEPOINT sp_dvir_dispatch_check').catch(() => null);
       }
 
+      // Couplage RUL Maintenance 5.0 : charger les RUL réels de la flotte si disponibles
+      const rulByAssetId = new Map<string, FleetRulAssetRecord>();
+      if (this.fleetRulService) {
+        try {
+          const fleetRul = await this.fleetRulService.getFleetRul(tenantId);
+          for (const ra of fleetRul.assets || []) {
+            rulByAssetId.set(ra.id, ra);
+          }
+        } catch {
+          // Fail-open uniquement si le calcul RUL échoue, les contrôles SQL directs restent actifs
+        }
+      }
+
+      const requiredDistanceKm = Math.max(1000, Number(dto.distanceKm || 0));
+
       const targetAsset =
         (dto.assetId ? assets.find((a) => a.id === dto.assetId) : undefined) || assets[0];
 
@@ -379,6 +395,25 @@ export class DecisionGovernanceService {
         const next = a.next_maintenance_meter_value ? Number(a.next_maintenance_meter_value) : null;
         if (next && curr >= next) {
           reasons.push(`Échéance maintenance dépassée (${curr} >= ${next}).`);
+        }
+
+        const rulAsset = rulByAssetId.get(a.id);
+        if (rulAsset) {
+          for (const [subName, subRul] of Object.entries(rulAsset.subsystems || {})) {
+            if (!subRul) continue;
+            const isCriticalStatus = subRul.status === 'CRITICAL_OVERDUE';
+            const isLowHours = subRul.rulRemainingHours !== null && subRul.rulRemainingHours <= 25;
+            const isLowKm = subRul.rulRemainingKm !== null && subRul.rulRemainingKm <= requiredDistanceKm;
+            if (isCriticalStatus || isLowHours || isLowKm) {
+              reasons.push(
+                `RUL critique sur ${subName} (${subRul.rulRemainingHours?.toFixed(1) ?? '--'} h / ${subRul.rulRemainingKm?.toFixed(0) ?? '--'} km restants) : affectation longue distance bloquée.`,
+              );
+              break;
+            }
+          }
+          if (Array.isArray(rulAsset.activeDtcs) && rulAsset.activeDtcs.length > 0) {
+            reasons.push(`Codes défaut actifs détectés (${rulAsset.activeDtcs.join(', ')}) : contrôle atelier requis avant mission.`);
+          }
         }
         return { ok: reasons.length === 0, reasons };
       };

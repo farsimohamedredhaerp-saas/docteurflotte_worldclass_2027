@@ -102,7 +102,7 @@ export class DecisionsController {
   )
   async evaluateDispatch(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { scenario?: string; assetId?: string; missionId?: string } = {},
+    @Body() body: { scenario?: string; assetId?: string; missionId?: string; distanceKm?: number } = {},
   ) {
     if (!this.governanceService) {
       throw new UnauthorizedException('Service de gouvernance dispatch indisponible.');

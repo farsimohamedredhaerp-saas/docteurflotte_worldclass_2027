@@ -263,4 +263,54 @@ describe('Gate 5 — Decision Governance & Dispatch Persistence', () => {
     expect(result.violationsDetected).toHaveLength(1);
     expect(result.decisionRecordId).toBe('77777777-7777-4777-8777-777777777777');
   });
+
+  it('evaluateTenantDispatch bloque un actif en RUL critique longue distance et substitue vers un actif sain', async () => {
+    const mockClient = {
+      query: jest
+        .fn()
+        .mockResolvedValueOnce({
+          rows: [
+            { id: ASSET_UUID_1, code: 'PL-16-001', name: 'Tracteur RUL Critique', status: 'OPERATIONAL', current_meter_value: 100000, next_maintenance_meter_value: 120000 },
+            { id: ASSET_UUID_2, code: 'PL-16-002', name: 'Tracteur Sain', status: 'OPERATIONAL', current_meter_value: 50000, next_maintenance_meter_value: 120000 },
+          ],
+        })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ id: '88888888-8888-4888-8888-888888888888' }] }),
+    };
+    const mockDb = { withTenantContext: jest.fn(async (_t, cb) => cb(mockClient)) };
+    const mockFleetRul = {
+      getFleetRul: jest.fn().mockResolvedValue({
+        assets: [
+          {
+            id: ASSET_UUID_1,
+            activeDtcs: [],
+            subsystems: {
+              BRAKES_APS: { status: 'CRITICAL_OVERDUE', rulRemainingHours: 12, rulRemainingKm: 400 },
+            },
+          },
+          {
+            id: ASSET_UUID_2,
+            activeDtcs: [],
+            subsystems: {
+              BRAKES_APS: { status: 'OPTIMAL', rulRemainingHours: 450, rulRemainingKm: 25000 },
+            },
+          },
+        ],
+      }),
+    };
+
+    const gov = new DecisionGovernanceService(mockDb as any, undefined, undefined, mockFleetRul as any);
+    const result = await gov.evaluateTenantDispatch(
+      TENANT_UUID,
+      { userId: USER_REQ, email: 'ops@nexttransit.dz', role: UserRole.OPERATOR },
+      { assetId: ASSET_UUID_1, distanceKm: 1200 },
+    );
+
+    expect(result.decisionOutcome).toBe('SUBSTITUTED_AUTOMATICALLY');
+    expect(result.assignedVehicleId).toBe(ASSET_UUID_2);
+    expect(result.violationsDetected[0].gate).toBe('PREDICTIVE_VHI_RUL');
+    expect(result.violationsDetected[0].messageFr).toContain('RUL critique sur BRAKES_APS');
+  });
 });
