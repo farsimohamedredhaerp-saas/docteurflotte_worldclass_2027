@@ -76,11 +76,11 @@ export function StockMovementsAndOrders() {
             <tbody>
               {purchaseOrders.map((po) => (
                 <tr key={po.id} style={{ borderBottom: '1px solid var(--df-border-subtle)' }}>
-                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#38bdf8' }}>
+                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: 'var(--df-telemetry-cyan)' }}>
                     {po.poNumber}
                   </td>
                   <td style={{ padding: '10px 12px' }}>
-                    <div style={{ fontWeight: 600, color: '#fff' }}>{po.supplierName}</div>
+                    <div style={{ fontWeight: 600, color: 'var(--df-text-main)' }}>{po.supplierName}</div>
                     <div style={{ fontSize: '10px', color: 'var(--df-text-muted)', fontFamily: "'JetBrains Mono', monospace" }}>
                       NIF: {po.supplierNif}
                     </div>
@@ -93,7 +93,7 @@ export function StockMovementsAndOrders() {
                       {po.items.map((i) => `${i.partName} (${i.quantityOrdered}u)`).join(', ')}
                     </div>
                   </td>
-                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#a5b4fc' }}>
+                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: 'var(--df-brand-primary)' }}>
                     {po.totalAmountDzd.toLocaleString('fr-FR')} DZD
                   </td>
                   <td style={{ padding: '10px 12px' }}>
@@ -111,10 +111,10 @@ export function StockMovementsAndOrders() {
                             : 'rgba(245, 158, 11, 0.15)',
                         color:
                           po.status === 'RECEIVED'
-                            ? '#6ee7b7'
+                            ? 'var(--df-status-ok)'
                             : po.status === 'APPROVED'
-                            ? '#7dd3fc'
-                            : '#fbbf24',
+                            ? 'var(--df-telemetry-cyan)'
+                            : 'var(--df-status-warning)',
                         border: `1px solid ${
                           po.status === 'RECEIVED'
                             ? 'rgba(16, 185, 129, 0.3)'
@@ -133,7 +133,7 @@ export function StockMovementsAndOrders() {
                         style={{
                           background: 'rgba(16, 185, 129, 0.15)',
                           border: '1px solid rgba(16, 185, 129, 0.3)',
-                          color: '#6ee7b7',
+                          color: 'var(--df-status-ok)',
                           padding: '5px 10px',
                           borderRadius: '4px',
                           fontSize: '11px',
@@ -182,7 +182,7 @@ export function StockMovementsAndOrders() {
                     <td style={{ padding: '10px 12px', fontWeight: 600, color: isPositive ? '#10B981' : '#F59E0B' }}>
                       {mov.movementType}
                     </td>
-                    <td style={{ padding: '10px 12px', color: '#fff' }}>
+                    <td style={{ padding: '10px 12px', color: 'var(--df-text-main)' }}>
                       {mov.partName} ({mov.internalSku})
                     </td>
                     <td style={{ padding: '10px 12px', color: 'var(--df-text-secondary)' }}>
@@ -194,7 +194,7 @@ export function StockMovementsAndOrders() {
                     <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-text-main)' }}>
                       {mov.balanceAfter}u
                     </td>
-                    <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: '#a5b4fc' }}>
+                    <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-brand-primary)' }}>
                       {mov.referenceDocNumber || mov.workOrderNumber || '--'}
                     </td>
                   </tr>

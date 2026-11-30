@@ -132,7 +132,7 @@ export function MaintenanceNavHeader() {
             <div style={{ fontSize: '10px', color: 'var(--df-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
               Flotte Suivie
             </div>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: '#38BDF8' }}>
+            <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--df-telemetry-cyan)' }}>
               {fleet.length}
             </div>
           </div>
@@ -195,9 +195,9 @@ export function MaintenanceNavHeader() {
                 borderRadius: '8px 8px 0 0',
                 fontSize: '13px',
                 fontWeight: active ? 700 : 500,
-                color: active ? '#fff' : 'var(--df-text-muted)',
-                background: active ? 'var(--df-bg-surface-2)' : 'transparent',
-                borderBottom: active ? '2px solid #6366f1' : '2px solid transparent',
+                color: active ? 'var(--df-brand-primary)' : 'var(--df-text-muted)',
+                background: active ? 'var(--df-brand-glow)' : 'transparent',
+                borderBottom: active ? '2px solid var(--df-brand-primary)' : '2px solid transparent',
                 textDecoration: 'none',
                 whiteSpace: 'nowrap',
                 transition: 'all 0.15s ease',

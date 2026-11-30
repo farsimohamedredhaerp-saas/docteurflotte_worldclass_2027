@@ -46,7 +46,7 @@ export function PartsCrossRefTable() {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
         <div>
-          <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#fff', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <h2 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--df-text-main)', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
             <IconWrench size={18} className="text-sky-400" />
             Catalogue & Équivalences Pièces Détachées (Aftermarket vs OEM)
           </h2>
@@ -54,7 +54,7 @@ export function PartsCrossRefTable() {
             Croisement des références d'origine avec les équivalences certifiées (Mann-Filter, Donaldson, Bosch, Fleetguard) disponibles sur le marché algérien.
           </p>
         </div>
-        <span style={{ fontSize: '11px', background: 'rgba(56, 189, 248, 0.15)', color: '#7dd3fc', padding: '3px 8px', borderRadius: '4px', fontWeight: 600 }}>
+        <span style={{ fontSize: '11px', background: 'rgba(56, 189, 248, 0.15)', color: 'var(--df-telemetry-cyan)', padding: '3px 8px', borderRadius: '4px', fontWeight: 600 }}>
           {filteredParts.length} Références Qualifiées
         </span>
       </div>
@@ -73,7 +73,7 @@ export function PartsCrossRefTable() {
               borderRadius: '6px',
               border: '1px solid var(--df-border-medium)',
               background: 'var(--df-bg-base)',
-              color: '#fff',
+              color: 'var(--df-text-main)',
               fontSize: '12.5px',
               outline: 'none',
             }}
@@ -126,13 +126,13 @@ export function PartsCrossRefTable() {
                   borderBottom: '1px solid var(--df-border-subtle)',
                 }}
               >
-                <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#38bdf8' }}>
+                <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: 'var(--df-telemetry-cyan)' }}>
                   {part.internalSku}
                 </td>
-                <td style={{ padding: '10px 12px', fontWeight: 600, color: '#fff' }}>
+                <td style={{ padding: '10px 12px', fontWeight: 600, color: 'var(--df-text-main)' }}>
                   {part.nameFr}
                 </td>
-                <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: '#a5b4fc' }}>
+                <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-brand-primary)' }}>
                   {part.oemReference}
                 </td>
                 <td style={{ padding: '10px 12px', color: 'var(--df-text-secondary)' }}>
@@ -147,7 +147,7 @@ export function PartsCrossRefTable() {
                           fontSize: '10.5px',
                           background: 'rgba(16, 185, 129, 0.1)',
                           border: '1px solid rgba(16, 185, 129, 0.25)',
-                          color: '#6ee7b7',
+                          color: 'var(--df-status-ok)',
                           padding: '2px 6px',
                           borderRadius: '4px',
                           fontFamily: "'JetBrains Mono', monospace",

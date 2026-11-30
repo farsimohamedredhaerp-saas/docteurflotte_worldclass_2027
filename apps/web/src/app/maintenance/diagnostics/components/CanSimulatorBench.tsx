@@ -143,11 +143,11 @@ export function CanSimulatorBench() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <IconCpu size={20} className="text-indigo-400" />
-          <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#fff', margin: 0 }}>
+          <h2 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--df-text-main)', margin: 0 }}>
             Banc d'Essai Télémétrique & Injection de Signaux CAN J1939
           </h2>
         </div>
-        <span style={{ fontSize: '11px', background: 'rgba(99, 102, 241, 0.15)', color: '#a5b4fc', padding: '3px 8px', borderRadius: '4px', fontWeight: 600 }}>
+        <span style={{ fontSize: '11px', background: 'rgba(99, 102, 241, 0.15)', color: 'var(--df-brand-primary)', padding: '3px 8px', borderRadius: '4px', fontWeight: 600 }}>
           Simulation Interactive
         </span>
       </div>
@@ -162,7 +162,7 @@ export function CanSimulatorBench() {
             background: 'var(--df-bg-surface-2)',
             border: '1px solid var(--df-border-medium)',
             borderRadius: '6px',
-            color: '#fff',
+            color: 'var(--df-text-main)',
             fontSize: '12.5px',
             padding: '6px 10px',
           }}
@@ -269,7 +269,7 @@ export function CanSimulatorBench() {
               background: 'var(--df-bg-surface-2)',
               border: '1px solid var(--df-border-medium)',
               borderRadius: '6px',
-              color: '#fff',
+              color: 'var(--df-text-main)',
               fontSize: '11.5px',
               padding: '4px 6px',
             }}
@@ -297,7 +297,7 @@ export function CanSimulatorBench() {
         }}
       >
         <div>
-          <div style={{ fontSize: '11px', color: '#a5b4fc', textTransform: 'uppercase', fontWeight: 700 }}>
+          <div style={{ fontSize: '11px', color: 'var(--df-brand-primary)', textTransform: 'uppercase', fontWeight: 700 }}>
             Impact RUL Direct sur {simVehicle?.registrationNumber} :
           </div>
           <div style={{ display: 'flex', gap: '16px', marginTop: '6px', flexWrap: 'wrap' }}>
@@ -321,7 +321,7 @@ export function CanSimulatorBench() {
             </div>
             <div>
               <span style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>Facteur Accélération CAN : </span>
-              <strong style={{ fontSize: '15px', color: '#38BDF8' }}>
+              <strong style={{ fontSize: '15px', color: 'var(--df-telemetry-cyan)' }}>
                 x{simCalculationResult.canAccelerationFactor.toFixed(2)}
               </strong>
             </div>
@@ -335,7 +335,7 @@ export function CanSimulatorBench() {
             background: 'linear-gradient(135deg, #EF4444 0%, #DC2626 100%)',
             border: 'none',
             borderRadius: '8px',
-            color: '#fff',
+            color: 'var(--df-text-on-brand)',
             padding: '10px 18px',
             fontSize: '12.5px',
             fontWeight: 700,

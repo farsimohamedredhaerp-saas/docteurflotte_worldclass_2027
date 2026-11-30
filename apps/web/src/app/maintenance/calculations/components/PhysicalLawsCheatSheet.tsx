@@ -56,7 +56,7 @@ export function PhysicalLawsCheatSheet() {
       }}
     >
       <div>
-        <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#fff', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <h2 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--df-text-main)', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
           <IconActivity size={18} className="text-sky-400" />
           Référentiel des 6 Lois Physiques Déterministes (Zéro Boîte Noire)
         </h2>
@@ -85,10 +85,10 @@ export function PhysicalLawsCheatSheet() {
               gap: '6px',
             }}
           >
-            <div style={{ fontSize: '11px', color: '#a5b4fc', fontWeight: 700, textTransform: 'uppercase' }}>
+            <div style={{ fontSize: '11px', color: 'var(--df-brand-primary)', fontWeight: 700, textTransform: 'uppercase' }}>
               {l.organ}
             </div>
-            <div style={{ fontSize: '13px', fontWeight: 800, color: '#fff' }}>
+            <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--df-text-main)' }}>
               {l.lawName}
             </div>
             <div
@@ -99,7 +99,7 @@ export function PhysicalLawsCheatSheet() {
                 border: '1px solid var(--df-border-subtle)',
                 padding: '6px 8px',
                 borderRadius: '6px',
-                color: '#6ee7b7',
+                color: 'var(--df-status-ok)',
               }}
             >
               {l.formula}

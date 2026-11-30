@@ -53,7 +53,7 @@ export function WarehouseStockManager() {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#fff', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <h2 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--df-text-main)', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
             <IconWrench size={18} className="text-amber-400" />
             Stocks Magasins & Rayonnages Physiques (Inventaire 4.0)
           </h2>
@@ -69,7 +69,7 @@ export function WarehouseStockManager() {
             background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
             border: 'none',
             borderRadius: '6px',
-            color: '#fff',
+            color: 'var(--df-text-on-brand)',
             padding: '8px 14px',
             fontSize: '12px',
             fontWeight: 700,
@@ -98,7 +98,7 @@ export function WarehouseStockManager() {
               borderRadius: '6px',
               border: '1px solid var(--df-border-medium)',
               background: 'var(--df-bg-base)',
-              color: '#fff',
+              color: 'var(--df-text-main)',
               fontSize: '12px',
               outline: 'none',
             }}
@@ -115,7 +115,7 @@ export function WarehouseStockManager() {
             background: 'var(--df-bg-surface-2)',
             border: '1px solid var(--df-border-medium)',
             borderRadius: '6px',
-            color: '#fff',
+            color: 'var(--df-text-main)',
             fontSize: '12px',
             padding: '6px 8px',
           }}
@@ -135,7 +135,7 @@ export function WarehouseStockManager() {
             background: 'var(--df-bg-surface-2)',
             border: '1px solid var(--df-border-medium)',
             borderRadius: '6px',
-            color: '#fff',
+            color: 'var(--df-text-main)',
             fontSize: '12px',
             padding: '6px 8px',
           }}
@@ -173,10 +173,10 @@ export function WarehouseStockManager() {
 
               return (
                 <tr key={item.id} style={{ borderBottom: '1px solid var(--df-border-subtle)' }}>
-                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#38bdf8' }}>
+                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: 'var(--df-telemetry-cyan)' }}>
                     {item.internalSku}
                   </td>
-                  <td style={{ padding: '10px 12px', fontWeight: 600, color: '#fff' }}>
+                  <td style={{ padding: '10px 12px', fontWeight: 600, color: 'var(--df-text-main)' }}>
                     {item.partName}
                   </td>
                   <td style={{ padding: '10px 12px', color: 'var(--df-text-secondary)' }}>
@@ -193,7 +193,7 @@ export function WarehouseStockManager() {
                   <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-text-muted)' }}>
                     {item.minimumStockThreshold}u
                   </td>
-                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: '#a5b4fc' }}>
+                  <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-brand-primary)' }}>
                     {item.averageUnitCostDzd.toLocaleString('fr-FR')} DZD
                   </td>
                   <td style={{ padding: '10px 12px' }}>
@@ -227,7 +227,7 @@ export function WarehouseStockManager() {
                       style={{
                         background: item.quantityAvailable > 0 ? 'rgba(56, 189, 248, 0.15)' : 'rgba(255, 255, 255, 0.05)',
                         border: item.quantityAvailable > 0 ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid transparent',
-                        color: item.quantityAvailable > 0 ? '#7dd3fc' : '#64748b',
+                        color: item.quantityAvailable > 0 ? 'var(--df-telemetry-cyan)' : '#64748b',
                         padding: '4px 8px',
                         borderRadius: '4px',
                         fontSize: '11px',

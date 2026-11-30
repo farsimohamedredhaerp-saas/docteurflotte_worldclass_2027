@@ -31,14 +31,14 @@ export function DbcFrameInspector() {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#fff', margin: 0 }}>
+          <h2 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--df-text-main)', margin: 0 }}>
             Décodeur .DBC J1939 & Inspecteur de Trames Calculateurs
           </h2>
           <p style={{ fontSize: '12px', color: 'var(--df-text-secondary)', margin: '3px 0 0 0' }}>
             Base de conversion SAE J1939 / OpenDBC pour le décodage physique temps réel des trames brutes.
           </p>
         </div>
-        <span style={{ fontSize: '11px', background: 'rgba(56, 189, 248, 0.15)', color: '#7dd3fc', padding: '3px 8px', borderRadius: '4px', fontWeight: 600 }}>
+        <span style={{ fontSize: '11px', background: 'rgba(56, 189, 248, 0.15)', color: 'var(--df-telemetry-cyan)', padding: '3px 8px', borderRadius: '4px', fontWeight: 600 }}>
           {DBC_CAN_DEFINITIONS.length} Trames Définies
         </span>
       </div>
@@ -57,7 +57,7 @@ export function DbcFrameInspector() {
               background: 'var(--df-bg-surface-2)',
               border: '1px solid var(--df-border-medium)',
               borderRadius: '6px',
-              color: '#fff',
+              color: 'var(--df-text-main)',
               fontSize: '12.5px',
               padding: '7px 10px',
               fontFamily: "'JetBrains Mono', monospace",
@@ -84,7 +84,7 @@ export function DbcFrameInspector() {
               background: 'var(--df-bg-surface-2)',
               border: '1px solid var(--df-border-medium)',
               borderRadius: '6px',
-              color: '#6ee7b7',
+              color: 'var(--df-status-ok)',
               fontSize: '12.5px',
               padding: '7px 10px',
               fontFamily: "'JetBrains Mono', monospace",
@@ -115,10 +115,10 @@ export function DbcFrameInspector() {
                   background: idx % 2 === 0 ? 'transparent' : 'rgba(255, 255, 255, 0.015)',
                 }}
               >
-                <td style={{ padding: '10px 12px', fontWeight: 600, color: '#fff' }}>
+                <td style={{ padding: '10px 12px', fontWeight: 600, color: 'var(--df-text-main)' }}>
                   {sig.name}
                 </td>
-                <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: '#a5b4fc' }}>
+                <td style={{ padding: '10px 12px', fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-brand-primary)' }}>
                   {sig.spn ?? '--'}
                 </td>
                 <td style={{ padding: '10px 12px', color: 'var(--df-text-secondary)', fontFamily: "'JetBrains Mono', monospace" }}>

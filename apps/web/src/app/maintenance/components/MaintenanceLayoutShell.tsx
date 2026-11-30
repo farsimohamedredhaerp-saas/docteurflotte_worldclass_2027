@@ -31,7 +31,7 @@ export function MaintenanceLayoutShell({ children }: { children: React.ReactNode
             borderRadius: '8px',
             padding: '10px 16px',
             marginBottom: '1rem',
-            color: '#6ee7b7',
+            color: 'var(--df-status-ok)',
             fontSize: '13px',
             fontWeight: 600,
             display: 'flex',

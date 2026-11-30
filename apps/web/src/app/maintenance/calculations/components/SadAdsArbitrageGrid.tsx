@@ -43,7 +43,7 @@ export function SadAdsArbitrageGrid() {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#fff', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <h2 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--df-text-main)', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
             <IconShieldCheck size={18} className="text-emerald-400" />
             Arbitrage Financier Actuariel SAD &rarr; ADS (Dinars Algériens DZD)
           </h2>
@@ -51,7 +51,7 @@ export function SadAdsArbitrageGrid() {
             Chiffrage opposable en DZD : Coût d'Action Immédiate vs Risque d'Inaction (casse mécanique, remorquage saharien 75 000 DZD Sud vs 35 000 DZD Nord, immobilisation).
           </p>
         </div>
-        <span style={{ fontSize: '11px', background: 'rgba(16, 185, 129, 0.15)', color: '#6ee7b7', padding: '3px 8px', borderRadius: '4px', fontWeight: 700 }}>
+        <span style={{ fontSize: '11px', background: 'rgba(16, 185, 129, 0.15)', color: 'var(--df-status-ok)', padding: '3px 8px', borderRadius: '4px', fontWeight: 700 }}>
           Arbitrage Déterministe
         </span>
       </div>
@@ -79,7 +79,7 @@ export function SadAdsArbitrageGrid() {
           >
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 800, color: '#fff', fontSize: '13px' }}>
+                <span style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 800, color: 'var(--df-text-main)', fontSize: '13px' }}>
                   {item.vehicle.registrationNumber}
                 </span>
                 <span
@@ -89,7 +89,7 @@ export function SadAdsArbitrageGrid() {
                     padding: '2px 6px',
                     borderRadius: '4px',
                     background: item.isSahara ? 'rgba(245, 158, 11, 0.15)' : 'rgba(56, 189, 248, 0.15)',
-                    color: item.isSahara ? '#fbbf24' : '#7dd3fc',
+                    color: item.isSahara ? 'var(--df-status-warning)' : 'var(--df-telemetry-cyan)',
                     border: `1px solid ${item.isSahara ? 'rgba(245, 158, 11, 0.3)' : 'rgba(56, 189, 248, 0.3)'}`,
                   }}
                 >
@@ -116,7 +116,7 @@ export function SadAdsArbitrageGrid() {
             >
               <div>
                 <span style={{ fontSize: '9.5px', color: 'var(--df-text-muted)', display: 'block' }}>Action Préventive :</span>
-                <strong style={{ color: '#38bdf8' }}>{item.actionCostDzd.toLocaleString('fr-FR')} DZD</strong>
+                <strong style={{ color: 'var(--df-telemetry-cyan)' }}>{item.actionCostDzd.toLocaleString('fr-FR')} DZD</strong>
               </div>
               <div>
                 <span style={{ fontSize: '9.5px', color: 'var(--df-text-muted)', display: 'block' }}>Risque Inaction :</span>
@@ -128,7 +128,7 @@ export function SadAdsArbitrageGrid() {
               </div>
               <div>
                 <span style={{ fontSize: '9.5px', color: 'var(--df-text-muted)', display: 'block' }}>Ratio ROI :</span>
-                <strong style={{ color: '#a5b4fc' }}>{item.roiRatio} &times;</strong>
+                <strong style={{ color: 'var(--df-brand-primary)' }}>{item.roiRatio} &times;</strong>
               </div>
             </div>
 
@@ -142,7 +142,7 @@ export function SadAdsArbitrageGrid() {
                 width: '100%',
                 background: 'rgba(99, 102, 241, 0.15)',
                 border: '1px solid rgba(99, 102, 241, 0.3)',
-                color: '#a5b4fc',
+                color: 'var(--df-brand-primary)',
                 borderRadius: '6px',
                 padding: '6px',
                 fontSize: '11px',
