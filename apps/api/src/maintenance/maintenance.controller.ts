@@ -1,15 +1,14 @@
 import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/auth.guard';
-import {
-  FleetRulResponse,
-  MaintenanceFleetRulService,
-} from './maintenance-fleet-rul.service';
+import { FleetRulResponse, MaintenanceFleetRulService } from './maintenance-fleet-rul.service';
+import { LiveFramesResponse, MaintenanceLiveFramesService } from './maintenance-live-frames.service';
 
 @Controller('maintenance')
 @UseGuards(JwtAuthGuard)
 export class MaintenanceController {
   constructor(
     private readonly fleetRulService: MaintenanceFleetRulService,
+    private readonly liveFramesService: MaintenanceLiveFramesService,
   ) {}
 
   @Get('fleet-rul')
@@ -18,5 +17,14 @@ export class MaintenanceController {
     @Query('category') category?: string,
   ): Promise<FleetRulResponse> {
     return this.fleetRulService.getFleetRul(req.tenantId, category);
+  }
+
+  @Get('live-frames')
+  async getLiveFrames(
+    @Req() req: AuthenticatedRequest,
+    @Query('assetId') assetId?: string,
+    @Query('limit') limit?: string,
+  ): Promise<LiveFramesResponse> {
+    return this.liveFramesService.getLiveFrames(req.tenantId, assetId, limit ? Number(limit) : 10);
   }
 }
