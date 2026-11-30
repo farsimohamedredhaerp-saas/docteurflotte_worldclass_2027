@@ -41,8 +41,11 @@ export interface DecisionItem {
 
 export interface BudgetVarianceReport {
   period: string;
-  budgetAllocated: number;
-  actualSpent: number;
+  budgetAllocated?: number;
+  actualSpent?: number;
+  totalBudget?: number;
+  totalActual?: number;
+  isOverBudget?: boolean;
   varianceAmount: number;
   variancePercentage: number;
   status: 'ON_TRACK' | 'OVER_BUDGET' | 'UNDER_BUDGET';

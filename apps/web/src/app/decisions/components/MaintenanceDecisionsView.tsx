@@ -48,6 +48,11 @@ export function MaintenanceDecisionsView({
   onApproveDecision,
   onDismissDecision,
 }: MaintenanceDecisionsViewProps) {
+  const actualSpent = Number(budgetReport?.actualSpent ?? budgetReport?.totalActual ?? 0);
+  const budgetAllocated = Number(budgetReport?.budgetAllocated ?? budgetReport?.totalBudget ?? 0);
+  const variancePercentage = Number(budgetReport?.variancePercentage ?? 0);
+  const budgetProgressPercent = budgetAllocated > 0 ? Math.min(100, Math.round((actualSpent / budgetAllocated) * 100)) : 0;
+
   return (
     <>
       {/* CARTES DE KPIS ÉCONOMIQUES */}
@@ -99,10 +104,10 @@ export function MaintenanceDecisionsView({
         />
         <MetricCard
           title="Dépenses Budgétaires"
-          value={budgetReport ? budgetReport.actualSpent.toLocaleString('fr-DZ') : '1 120 000'}
+          value={actualSpent.toLocaleString('fr-DZ')}
           unit="DA"
           icon={<IconBarChart3 size={18} style={{ color: 'var(--df-accent-blue)' }} />}
-          progressPercent={budgetReport ? Math.round((budgetReport.actualSpent / (budgetReport.budgetAllocated || 1)) * 100) : 74}
+          progressPercent={budgetProgressPercent}
           trend={{ direction: 'up', text: budgetReport ? `${budgetReport.variancePercentage}% d'écart` : '-25.3% sous budget', isPositive: true }}
         />
       </div>
