@@ -4,6 +4,7 @@ import { FleetRulResponse, MaintenanceFleetRulService } from './maintenance-flee
 import { CommissioningCheckResponse, LiveFramesResponse, MaintenanceLiveFramesService } from './maintenance-live-frames.service';
 import { DtcDiagnosisItem, MaintenanceDtcCatalogService } from './maintenance-dtc-catalog.service';
 import { DiagnosticsInsightsResponse, MaintenanceDiagnosticsInsightsService } from './maintenance-diagnostics-insights.service';
+import { EnterpriseImpactResponse, MaintenanceEnterpriseImpactService } from './maintenance-enterprise-impact.service';
 
 @Controller('maintenance')
 @UseGuards(JwtAuthGuard)
@@ -13,6 +14,7 @@ export class MaintenanceController {
     private readonly liveFramesService: MaintenanceLiveFramesService,
     private readonly dtcCatalogService: MaintenanceDtcCatalogService,
     private readonly insightsService: MaintenanceDiagnosticsInsightsService,
+    private readonly enterpriseImpactService: MaintenanceEnterpriseImpactService,
   ) {}
 
   @Get('fleet-rul')
