@@ -7,6 +7,7 @@ import { UsersModule } from './users/users.module';
 import { TenantsModule } from './tenants/tenants.module';
 import { AssetsModule } from './assets/assets.module';
 import { WorkOrdersModule } from './work-orders/work-orders.module';
+import { MaintenanceModule } from './maintenance/maintenance.module';
 import { TelematicsModule } from './telematics/telematics.module';
 import { DecisionsModule } from './decisions/decisions.module';
 import { FleetIntelligenceModule } from './fleet-intelligence/fleet-intelligence.module';
@@ -67,6 +68,7 @@ import { RoutingModule } from './routing/routing.module';
     TenantsModule,
     AssetsModule,
     WorkOrdersModule,
+    MaintenanceModule,
     TelematicsModule,
     DecisionsModule,
     FleetIntelligenceModule,
