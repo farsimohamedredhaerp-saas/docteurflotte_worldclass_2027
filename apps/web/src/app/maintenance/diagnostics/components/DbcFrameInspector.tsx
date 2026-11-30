@@ -6,7 +6,14 @@ import { AuthClient } from '@/lib/api-auth';
 import { useDemoMode } from '@/context/DemoModeContext';
 import { useMaintenance } from '../../context/MaintenanceContext';
 
-type InspectorMode = 'LIVE_STREAM' | 'COMMISSIONING' | 'SANDBOX';
+type InspectorMode = 'LIVE_STREAM' | 'COMMISSIONING' | 'INSIGHTS' | 'SANDBOX';
+
+interface DiagnosticsInsightsResponse {
+  dataHealth: { frameCount7d: number; gpsCoveragePct: number; engineBusCoveragePct: number; overallScorePct: number; statusLabel: string };
+  sensorIntegrityWarnings: string[];
+  correlations: Array<{ correlationCode: string; componentDomain: string; classification: string; status: string; confidencePct: number }>;
+  incidentTimeline: Array<{ timestamp: string; speedKmh: number | null; engineRpm: number | null; coolantTempC: number | null; engineLoadPct: number | null; dtcCodes: string[] }>;
+}
 
 interface CommissioningCheckItem {
   key: string;
@@ -105,6 +112,8 @@ export function DbcFrameInspector() {
   const [commissioning, setCommissioning] = useState<CommissioningCheckResponse | null>(null);
   const [isLoadingCommissioning, setIsLoadingCommissioning] = useState<boolean>(false);
   const [dtcDiagnosis, setDtcDiagnosis] = useState<DtcDiagnosisItem[]>([]);
+  const [insights, setInsights] = useState<DiagnosticsInsightsResponse | null>(null);
+  const [isLoadingInsights, setIsLoadingInsights] = useState<boolean>(false);
 
   const [protocol, setProtocol] = useState<InspectorProtocol>('OBD2');
   const [selectedDbcFrameHex, setSelectedDbcFrameHex] = useState<string>(DBC_CAN_DEFINITIONS[0]?.frameIdHex || '0x18FEEE00');
@@ -156,10 +165,25 @@ export function DbcFrameInspector() {
     }
   }, [isDemoMode, selectedAssetId]);
 
+  const fetchInsights = useCallback(async () => {
+    if (isDemoMode || !selectedAssetId) { setInsights(null); return; }
+    const token = AuthClient.getSession().token;
+    if (!token) return;
+    setIsLoadingInsights(true);
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+      const res = await fetch(apiUrl + '/maintenance/diagnostics-insights?assetId=' + encodeURIComponent(selectedAssetId), { headers: { Authorization: 'Bearer ' + token } });
+      if (res.ok) setInsights(await res.json());
+    } finally {
+      setIsLoadingInsights(false);
+    }
+  }, [isDemoMode, selectedAssetId]);
+
   useEffect(() => {
     if (mode === 'LIVE_STREAM') fetchLiveFrames();
     else if (mode === 'COMMISSIONING') fetchCommissioning();
-  }, [mode, fetchLiveFrames, fetchCommissioning]);
+    else if (mode === 'INSIGHTS') fetchInsights();
+  }, [mode, fetchLiveFrames, fetchCommissioning, fetchInsights]);
 
   const decodedJ1939 = useMemo(() => decodeRawCanFrame(selectedDbcFrameHex, j1939Payload), [selectedDbcFrameHex, j1939Payload]);
   const decodedObd2 = useMemo(() => decodeObd2Client(obdPayload), [obdPayload]);
@@ -216,13 +240,90 @@ export function DbcFrameInspector() {
           <button type="button" onClick={() => setMode('COMMISSIONING')} style={tabStyle(mode === 'COMMISSIONING')}>
             Recette Installation (60 s)
           </button>
+          <button type="button" onClick={() => setMode('INSIGHTS')} style={tabStyle(mode === 'INSIGHTS')}>
+            Qualité Donnée &amp; Boîte Noire
+          </button>
           <button type="button" onClick={() => setMode('SANDBOX')} style={tabStyle(mode === 'SANDBOX')}>
             Laboratoire Manuel (OBD-II / J1939 / JSON)
           </button>
         </div>
       </div>
 
-      {mode === 'COMMISSIONING' ? (
+      {mode === 'INSIGHTS' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+            <select value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} style={{ background: 'var(--df-bg-surface-2)', border: '1px solid var(--df-border-medium)', borderRadius: '6px', color: 'var(--df-text-main)', fontSize: '12.5px', padding: '6px 10px', minWidth: '240px' }}>
+              {fleet.map((v) => <option key={v.id} value={v.id}>{v.registrationNumber} — {v.make} {v.model}</option>)}
+            </select>
+            <button type="button" onClick={fetchInsights} disabled={isLoadingInsights} style={tabStyle(true)}>
+              {isLoadingInsights ? 'Analyse...' : 'Actualiser l’analyse'}
+            </button>
+          </div>
+          {insights ? (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                <div style={{ background: 'var(--df-bg-base)', border: '1px solid var(--df-border-subtle)', borderRadius: '8px', padding: '12px' }}>
+                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>Score Qualité Donnée (7j)</div>
+                  <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '20px', fontWeight: 800, color: insights.dataHealth.overallScorePct >= 70 ? 'var(--df-status-ok)' : 'var(--df-status-warning)' }}>{insights.dataHealth.overallScorePct}%</div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--df-text-secondary)' }}>{insights.dataHealth.statusLabel}</div>
+                </div>
+                <div style={{ background: 'var(--df-bg-base)', border: '1px solid var(--df-border-subtle)', borderRadius: '8px', padding: '12px' }}>
+                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>Couverture GPS / Bus Moteur</div>
+                  <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '15px', fontWeight: 700, color: 'var(--df-text-main)', marginTop: '4px' }}>
+                    GPS {insights.dataHealth.gpsCoveragePct}% · OBD/CAN {insights.dataHealth.engineBusCoveragePct}%
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--df-text-muted)', marginTop: '4px' }}>{insights.dataHealth.frameCount7d} trames analysées</div>
+                </div>
+                <div style={{ background: 'var(--df-bg-base)', border: '1px solid var(--df-border-subtle)', borderRadius: '8px', padding: '12px' }}>
+                  <div style={{ fontSize: '11px', color: 'var(--df-text-muted)' }}>Corrélations Gate 3 actives</div>
+                  <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '20px', fontWeight: 800, color: 'var(--df-brand-primary)' }}>{insights.correlations.length}</div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--df-text-muted)' }}>Faisceaux d’indices confirmés</div>
+                </div>
+              </div>
+              {insights.sensorIntegrityWarnings.map((w, idx) => (
+                <div key={idx} style={{ background: 'var(--df-status-warning-bg)', color: 'var(--df-status-warning)', padding: '10px 12px', borderRadius: '6px', fontSize: '12.5px', fontWeight: 600 }}>{w}</div>
+              ))}
+              {insights.correlations.length > 0 && (
+                <div style={{ fontSize: '12px', color: 'var(--df-text-secondary)' }}>
+                  <strong>Corrélations :</strong> {insights.correlations.map((c) => c.correlationCode + ' (' + c.componentDomain + ' · ' + c.confidencePct + '% · ' + c.status + ')').join(' | ')}
+                </div>
+              )}
+              {insights.incidentTimeline.length > 0 && (
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid var(--df-border-medium)', color: 'var(--df-text-muted)' }}>
+                        <th style={{ padding: '6px 10px' }}>Boîte Noire — Heure</th>
+                        <th style={{ padding: '6px 10px' }}>Vitesse</th>
+                        <th style={{ padding: '6px 10px' }}>RPM</th>
+                        <th style={{ padding: '6px 10px' }}>Temp. Eau</th>
+                        <th style={{ padding: '6px 10px' }}>Charge</th>
+                        <th style={{ padding: '6px 10px' }}>DTCs</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {insights.incidentTimeline.map((p, idx) => (
+                        <tr key={idx} style={{ borderBottom: '1px solid var(--df-border-subtle)' }}>
+                          <td style={{ padding: '6px 10px', fontFamily: "'JetBrains Mono', monospace" }}>{new Date(p.timestamp).toLocaleTimeString('fr-FR')}</td>
+                          <td style={{ padding: '6px 10px', fontFamily: "'JetBrains Mono', monospace" }}>{p.speedKmh ?? '--'} km/h</td>
+                          <td style={{ padding: '6px 10px', fontFamily: "'JetBrains Mono', monospace" }}>{p.engineRpm ?? '--'}</td>
+                          <td style={{ padding: '6px 10px', fontFamily: "'JetBrains Mono', monospace" }}>{p.coolantTempC != null ? p.coolantTempC + ' °C' : '--'}</td>
+                          <td style={{ padding: '6px 10px', fontFamily: "'JetBrains Mono', monospace" }}>{p.engineLoadPct != null ? p.engineLoadPct + ' %' : '--'}</td>
+                          <td style={{ padding: '6px 10px', fontFamily: "'JetBrains Mono', monospace", color: p.dtcCodes.length ? 'var(--df-status-critical)' : 'var(--df-text-muted)' }}>{p.dtcCodes.join(', ') || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </> 
+          ) : (
+            <div style={{ padding: '20px', textAlign: 'center', color: 'var(--df-text-muted)', fontSize: '13px' }}>
+              {isLoadingInsights ? 'Analyse qualité et boîte noire en cours...' : 'Sélectionnez un actif réel pour afficher le score de qualité et la boîte noire.'}
+            </div>
+          )}
+        </div>
+      ) : mode === 'COMMISSIONING' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
             <select value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} style={{ background: 'var(--df-bg-surface-2)', border: '1px solid var(--df-border-medium)', borderRadius: '6px', color: 'var(--df-text-main)', fontSize: '12.5px', padding: '6px 10px', minWidth: '240px' }}>

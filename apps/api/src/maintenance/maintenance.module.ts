@@ -5,11 +5,12 @@ import { MaintenanceController } from './maintenance.controller';
 import { MaintenanceFleetRulService } from './maintenance-fleet-rul.service';
 import { MaintenanceLiveFramesService } from './maintenance-live-frames.service';
 import { MaintenanceDtcCatalogService } from './maintenance-dtc-catalog.service';
+import { MaintenanceDiagnosticsInsightsService } from './maintenance-diagnostics-insights.service';
 
 @Module({
   imports: [DatabaseModule, AuthModule],
   controllers: [MaintenanceController],
-  providers: [MaintenanceFleetRulService, MaintenanceLiveFramesService, MaintenanceDtcCatalogService],
-  exports: [MaintenanceFleetRulService, MaintenanceLiveFramesService, MaintenanceDtcCatalogService],
+  providers: [MaintenanceFleetRulService, MaintenanceLiveFramesService, MaintenanceDtcCatalogService, MaintenanceDiagnosticsInsightsService],
+  exports: [MaintenanceFleetRulService, MaintenanceLiveFramesService, MaintenanceDtcCatalogService, MaintenanceDiagnosticsInsightsService],
 })
 export class MaintenanceModule {}
