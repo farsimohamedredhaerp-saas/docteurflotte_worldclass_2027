@@ -187,4 +187,200 @@ export class CanJ1939DecoderService {
 
     return { metrics, hasUnknownFrames };
   }
+
+  /**
+   * Dictionnaire canonique multi-marques (agnostique constructeur) :
+   * Normalise automatiquement les attributs issus de Traccar (200+ marques :
+   * Ruptela, Queclink, CalAmp, Concox, Galileosky, Meitrack, Suntech, OsmAnd),
+   * de flespi (can.*, obd.*) et des boîtiers Teltonika (io*).
+   */
+  private readonly UNIVERSAL_ATTRIBUTE_ALIASES: Record<string, [string, number]> = {
+    // Traccar canonical attributes (multi-vendor)
+    rpm: ['engineRpm', 1.0],
+    obdRpm: ['obdEngineRpm', 1.0],
+    coolantTemp: ['coolantTempC', 1.0],
+    engineTemp: ['coolantTempC', 1.0],
+    oilPressure: ['oilPressureKpa', 1.0],
+    fuel: ['fuelLevelLiters', 1.0],
+    fuelLevel: ['fuelLevelPct', 1.0],
+    fuelUsed: ['fuelUsedTotalL', 1.0],
+    fuelConsumption: ['fuelRateLPerHour', 1.0],
+    odometer: ['odometerMeters', 1.0],
+    totalDistance: ['odometerMeters', 1.0],
+    hours: ['engineHoursSec', 0.001], // Traccar stocke souvent hours en ms
+    engineLoad: ['engineLoadPct', 1.0],
+    throttle: ['throttlePct', 1.0],
+    obdSpeed: ['obdSpeedKmh', 1.0],
+    power: ['batteryV', 1.0],
+    battery: ['internalBatteryV', 1.0],
+    batteryLevel: ['internalBatteryPct', 1.0],
+    adblueLevel: ['defLevelPct', 1.0],
+    temp1: ['dallasTemp1C', 1.0],
+    temp2: ['dallasTemp2C', 1.0],
+    // flespi canonical telemetry keys (multi-vendor)
+    'can.engine.rpm': ['engineRpm', 1.0],
+    'can.engine.coolant.temperature': ['coolantTempC', 1.0],
+    'can.engine.oil.pressure': ['oilPressureKpa', 1.0],
+    'can.engine.oil.temperature': ['oilTempC', 1.0],
+    'can.fuel.level': ['fuelLevelPct', 1.0],
+    'can.fuel.volume': ['fuelLevelLiters', 1.0],
+    'can.fuel.consumed': ['fuelUsedTotalL', 1.0],
+    'can.fuel.rate': ['fuelRateLPerHour', 1.0],
+    'can.vehicle.mileage': ['odometerKm', 1.0],
+    'can.engine.motorhours': ['engineHours', 1.0],
+    'can.adblue.level': ['defLevelPct', 1.0],
+    'obd.rpm': ['obdEngineRpm', 1.0],
+    'obd.coolant.temperature': ['obdCoolantTempC', 1.0],
+    'obd.engine.load': ['engineLoadPct', 1.0],
+    'obd.fuel.level': ['obdFuelLevelPct', 1.0],
+    'obd.speed': ['obdSpeedKmh', 1.0],
+    'obd.dtc.count': ['dtcCount', 1.0],
+    'obd.mil.status': ['milActive', 1.0],
+  };
+
+  /**
+   * Enrichissement agnostique multi-marques (Traccar, flespi, Ruptela, Queclink,
+   * Galileosky, Concox, OsmAnd, Teltonika).
+   */
+  enrichFromUniversalAttributes(attributes: Record<string, unknown>): {
+    metrics: Record<string, number>;
+    dtcs: string[];
+    detectedProtocols: string[];
+  } {
+    const metrics: Record<string, number> = {};
+    const dtcs: string[] = [];
+    const protocols = new Set<string>();
+
+    // 1. Attributs canoniques universels (Traccar / flespi / multi-marques)
+    for (const [key, [metricName, scale]] of Object.entries(this.UNIVERSAL_ATTRIBUTE_ALIASES)) {
+      if (attributes[key] !== undefined && attributes[key] !== null) {
+        const raw = attributes[key];
+        const num = typeof raw === 'boolean' ? (raw ? 1 : 0) : Number(raw);
+        if (Number.isFinite(num)) {
+          metrics[metricName] = Number((num * scale).toFixed(3));
+          protocols.add(key.startsWith('can.') ? 'FLESPI_CAN' : key.startsWith('obd.') ? 'OBD2_CAN' : 'UNIVERSAL_TELEMATICS');
+        }
+      }
+    }
+
+    // 2. Fallback / complément Teltonika AVL IO uniquement si présents
+    const teltonikaMetrics = this.enrichFromTeltonikaIo(attributes);
+    if (Object.keys(teltonikaMetrics).length > 0) {
+      protocols.add('TELTONIKA_AVL_IO');
+      for (const [k, v] of Object.entries(teltonikaMetrics)) {
+        if (metrics[k] === undefined) {
+          metrics[k] = v;
+        }
+      }
+    }
+
+    // 3. Extraction universelle des codes défaut DTC (chaîne ou tableau)
+    const rawDtcField = attributes.dtcs ?? attributes.dtc ?? attributes['obd.dtc'];
+    if (Array.isArray(rawDtcField)) {
+      for (const item of rawDtcField) {
+        if (typeof item === 'string' && item.trim()) dtcs.push(item.trim().toUpperCase());
+      }
+    } else if (typeof rawDtcField === 'string' && rawDtcField.trim()) {
+      for (const part of rawDtcField.split(/[,;\s]+/)) {
+        if (part.trim()) dtcs.push(part.trim().toUpperCase());
+      }
+    }
+
+    return {
+      metrics,
+      dtcs: Array.from(new Set(dtcs)),
+      detectedProtocols: Array.from(protocols),
+    };
+  }
+
+  /**
+   * Décode nativement les trames OBD-II standard ISO 15765-4 / SAE J1979
+   * (Mode 01 réponses 0x41 pour PIDs temps réel + Mode 03 réponses 0x43 pour DTC P/C/B/U).
+   */
+  decodeRawObd2Frame(hexPayload: string): {
+    mode: 'MODE_01_LIVE' | 'MODE_03_DTC' | 'UNKNOWN';
+    pidHex?: string;
+    metrics: Record<string, number>;
+    dtcs: string[];
+  } {
+    const cleanHex = hexPayload.replace(/[^0-9a-fA-F]/g, '');
+    const bytes: number[] = [];
+    for (let i = 0; i + 1 < cleanHex.length; i += 2) {
+      bytes.push(parseInt(cleanHex.slice(i, i + 2), 16));
+    }
+
+    const metrics: Record<string, number> = {};
+    const dtcs: string[] = [];
+    if (bytes.length < 2) {
+      return { mode: 'UNKNOWN', metrics, dtcs };
+    }
+
+    // Gestion optionnelle de l'octet de longueur PCI (ex: "04 41 0C 1A F8")
+    const startIdx = bytes[0] <= 0x07 && (bytes[1] === 0x41 || bytes[1] === 0x43) ? 1 : 0;
+    const service = bytes[startIdx];
+
+    // Mode 01 (réponse 0x41) : données temps réel PID
+    if (service === 0x41 && bytes.length >= startIdx + 3) {
+      const pid = bytes[startIdx + 1];
+      const A = bytes[startIdx + 2] ?? 0;
+      const B = bytes[startIdx + 3] ?? 0;
+      const pidHex = `0x${pid.toString(16).toUpperCase().padStart(2, '0')}`;
+
+      switch (pid) {
+        case 0x04: // Calculated engine load (%)
+          metrics.engineLoadPct = Number(((A * 100) / 255).toFixed(1));
+          break;
+        case 0x05: // Engine coolant temperature (°C)
+          metrics.obdCoolantTempC = A - 40;
+          break;
+        case 0x0c: // Engine speed (RPM)
+          metrics.obdEngineRpm = Number((((A * 256) + B) / 4).toFixed(1));
+          break;
+        case 0x0d: // Vehicle speed (km/h)
+          metrics.obdSpeedKmh = A;
+          break;
+        case 0x0f: // Intake air temperature (°C)
+          metrics.intakeAirTempC = A - 40;
+          break;
+        case 0x10: // MAF air flow rate (g/s)
+          metrics.mafGs = Number((((A * 256) + B) / 100).toFixed(2));
+          break;
+        case 0x11: // Throttle position (%)
+          metrics.throttlePct = Number(((A * 100) / 255).toFixed(1));
+          break;
+        case 0x2f: // Fuel tank level input (%)
+          metrics.obdFuelLevelPct = Number(((A * 100) / 255).toFixed(1));
+          break;
+        case 0x42: // Control module voltage (V)
+          metrics.batteryV = Number((((A * 256) + B) / 1000).toFixed(2));
+          break;
+        case 0x5c: // Engine oil temperature (°C)
+          metrics.oilTempC = A - 40;
+          break;
+        default:
+          break;
+      }
+
+      return { mode: 'MODE_01_LIVE', pidHex, metrics, dtcs };
+    }
+
+    // Mode 03 (réponse 0x43) : codes défaut DTC (paires de 2 octets)
+    if (service === 0x43) {
+      const prefixes = ['P', 'C', 'B', 'U'];
+      for (let i = startIdx + 1; i + 1 < bytes.length; i += 2) {
+        const b1 = bytes[i];
+        const b2 = bytes[i + 1];
+        if (b1 === 0 && b2 === 0) continue;
+        const prefix = prefixes[(b1 >> 6) & 0x03];
+        const d1 = (b1 >> 4) & 0x03;
+        const d2 = b1 & 0x0f;
+        const d3 = (b2 >> 4) & 0x0f;
+        const d4 = b2 & 0x0f;
+        dtcs.push(`${prefix}${d1}${d2.toString(16).toUpperCase()}${d3.toString(16).toUpperCase()}${d4.toString(16).toUpperCase()}`);
+      }
+      return { mode: 'MODE_03_DTC', metrics, dtcs };
+    }
+
+    return { mode: 'UNKNOWN', metrics, dtcs };
+  }
 }
