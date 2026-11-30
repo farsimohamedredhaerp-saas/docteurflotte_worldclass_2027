@@ -15,6 +15,14 @@ interface CommissioningCheckItem {
   measuredValue: string;
   detail: string;
 }
+interface DtcDiagnosisItem {
+  code: string;
+  titleFr: string;
+  severity: 'CRITICAL_IMMOBILIZATION' | 'PROACTIVE_WARNING' | 'INFO';
+  recommendedAction: string;
+  matchedParts: Array<{ partNumber: string; designation: string; quantityInStock: number; unitCostDzd: number }>;
+}
+
 interface CommissioningCheckResponse {
   overallStatus: 'CERTIFIED' | 'PARTIAL' | 'NOT_READY';
   scorePct: number;
@@ -96,6 +104,7 @@ export function DbcFrameInspector() {
   const [liveError, setLiveError] = useState<string | null>(null);
   const [commissioning, setCommissioning] = useState<CommissioningCheckResponse | null>(null);
   const [isLoadingCommissioning, setIsLoadingCommissioning] = useState<boolean>(false);
+  const [dtcDiagnosis, setDtcDiagnosis] = useState<DtcDiagnosisItem[]>([]);
 
   const [protocol, setProtocol] = useState<InspectorProtocol>('OBD2');
   const [selectedDbcFrameHex, setSelectedDbcFrameHex] = useState<string>(DBC_CAN_DEFINITIONS[0]?.frameIdHex || '0x18FEEE00');
@@ -168,6 +177,26 @@ export function DbcFrameInspector() {
     background: active ? 'var(--df-brand-glow)' : 'var(--df-bg-surface-2)',
     color: active ? 'var(--df-brand-primary)' : 'var(--df-text-secondary)',
   });
+
+  const activeDtcCodes = useMemo(() => {
+    const codes = new Set<string>();
+    if (mode === 'LIVE_STREAM') {
+      liveFrames.forEach((f) => f.dtcCodes.forEach((c) => codes.add(c)));
+    } else if (mode === 'SANDBOX' && protocol === 'OBD2') {
+      decodedObd2.filter((r) => r.unit === 'DTC').forEach((r) => codes.add(r.value));
+    }
+    return Array.from(codes);
+  }, [mode, protocol, liveFrames, decodedObd2]);
+
+  useEffect(() => {
+    if (isDemoMode || activeDtcCodes.length === 0) { setDtcDiagnosis([]); return; }
+    const token = AuthClient.getSession().token;
+    if (!token) return;
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+    fetch(`${apiUrl}/maintenance/dtc-diagnosis?codes=${encodeURIComponent(activeDtcCodes.join(','))}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => (r.ok ? r.json() : [])).then((d) => setDtcDiagnosis(Array.isArray(d) ? d : [])).catch(() => setDtcDiagnosis([]));
+  }, [isDemoMode, activeDtcCodes]);
 
   return (
     <div style={{ background: 'var(--df-bg-surface-1)', border: '1px solid var(--df-border-subtle)', borderRadius: 'var(--df-radius-lg)', padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -364,6 +393,34 @@ export function DbcFrameInspector() {
             </table>
           </div>
         </>
+      )}
+      {dtcDiagnosis.length > 0 && (
+        <div style={{ borderTop: '1px solid var(--df-border-subtle)', paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <h3 style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--df-text-main)', margin: 0 }}>
+            Diagnostic Atelier &amp; Disponibilit? Pi?ces (Stock R?el)
+          </h3>
+          {dtcDiagnosis.map((d) => (
+            <div key={d.code} style={{ background: 'var(--df-bg-base)', border: '1px solid var(--df-border-subtle)', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <strong style={{ fontSize: '13px', color: 'var(--df-text-main)' }}>
+                  <span style={{ fontFamily: "'JetBrains Mono', monospace", color: 'var(--df-status-critical)', marginRight: '8px' }}>{d.code}</span>
+                  {d.titleFr}
+                </strong>
+                <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: d.severity === 'CRITICAL_IMMOBILIZATION' ? 'var(--df-status-critical-bg)' : 'var(--df-status-warning-bg)', color: d.severity === 'CRITICAL_IMMOBILIZATION' ? 'var(--df-status-critical)' : 'var(--df-status-warning)' }}>
+                  {d.severity}
+                </span>
+              </div>
+              <p style={{ fontSize: '12px', color: 'var(--df-text-secondary)', margin: '6px 0' }}>{d.recommendedAction}</p>
+              <div style={{ fontSize: '11.5px', color: 'var(--df-text-muted)' }}>
+                {d.matchedParts.length > 0 ? (
+                  <span>Pi?ces en stock : {d.matchedParts.map((p) => `${p.designation} (${p.quantityInStock} u ? ${p.unitCostDzd.toLocaleString('fr-FR')} DZD)`).join(' | ')}</span>
+                ) : (
+                  <span>Aucune pi?ce correspondante enregistr?e dans le stock magasin.</span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

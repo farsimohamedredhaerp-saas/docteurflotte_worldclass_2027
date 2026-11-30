@@ -2,6 +2,7 @@ import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/auth.guard';
 import { FleetRulResponse, MaintenanceFleetRulService } from './maintenance-fleet-rul.service';
 import { CommissioningCheckResponse, LiveFramesResponse, MaintenanceLiveFramesService } from './maintenance-live-frames.service';
+import { DtcDiagnosisItem, MaintenanceDtcCatalogService } from './maintenance-dtc-catalog.service';
 
 @Controller('maintenance')
 @UseGuards(JwtAuthGuard)
@@ -9,6 +10,7 @@ export class MaintenanceController {
   constructor(
     private readonly fleetRulService: MaintenanceFleetRulService,
     private readonly liveFramesService: MaintenanceLiveFramesService,
+    private readonly dtcCatalogService: MaintenanceDtcCatalogService,
   ) {}
 
   @Get('fleet-rul')
