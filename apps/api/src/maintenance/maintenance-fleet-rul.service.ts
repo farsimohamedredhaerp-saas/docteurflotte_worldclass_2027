@@ -400,7 +400,7 @@ export class MaintenanceFleetRulService {
             (s.rulRemainingHours !== null && s.rulRemainingHours <= 25),
         );
         const hasAttention = Object.values(typedSubsystems).some(
-          (s) => s.status === 'ATTENTION_REQUIRED',
+          (s) => s.status === 'PROACTIVE_DUE' || s.status === 'PREDICTIVE_ALERT',
         );
 
         if (hasCritical) criticalCount++;

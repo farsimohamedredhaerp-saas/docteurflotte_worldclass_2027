@@ -149,7 +149,7 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
       .then(([serverRul, realAssets, realWorkOrders]) => {
         if (isCancelled) return;
         const assetsById = new Map(realAssets.map((a) => [a.id, a]));
-        const mappedFleet = Array.isArray(serverRul?.assets) ? serverRul.assets : realAssets.map(mapRealAssetToMaintenanceRecord);
+        const mappedFleet: VehicleAssetRecord[] = Array.isArray(serverRul?.assets) ? (serverRul.assets as VehicleAssetRecord[]) : realAssets.map(mapRealAssetToMaintenanceRecord);
         const mappedWorkOrders = realWorkOrders.map((wo) =>
           mapRealWorkOrderToMaintenanceItem(wo, assetsById)
         );
