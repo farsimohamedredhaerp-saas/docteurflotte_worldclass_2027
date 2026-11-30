@@ -6,7 +6,21 @@ import { AuthClient } from '@/lib/api-auth';
 import { useDemoMode } from '@/context/DemoModeContext';
 import { useMaintenance } from '../../context/MaintenanceContext';
 
-type InspectorMode = 'LIVE_STREAM' | 'SANDBOX';
+type InspectorMode = 'LIVE_STREAM' | 'COMMISSIONING' | 'SANDBOX';
+
+interface CommissioningCheckItem {
+  key: string;
+  label: string;
+  passed: boolean;
+  measuredValue: string;
+  detail: string;
+}
+interface CommissioningCheckResponse {
+  overallStatus: 'CERTIFIED' | 'PARTIAL' | 'NOT_READY';
+  scorePct: number;
+  lastFrameAt: string | null;
+  checks: CommissioningCheckItem[];
+}
 type InspectorProtocol = 'OBD2' | 'J1939' | 'UNIVERSAL_JSON';
 
 interface LiveTelemetryFrameItem {
@@ -80,6 +94,8 @@ export function DbcFrameInspector() {
   const [liveFrames, setLiveFrames] = useState<LiveTelemetryFrameItem[]>([]);
   const [isLoadingLive, setIsLoadingLive] = useState<boolean>(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [commissioning, setCommissioning] = useState<CommissioningCheckResponse | null>(null);
+  const [isLoadingCommissioning, setIsLoadingCommissioning] = useState<boolean>(false);
 
   const [protocol, setProtocol] = useState<InspectorProtocol>('OBD2');
   const [selectedDbcFrameHex, setSelectedDbcFrameHex] = useState<string>(DBC_CAN_DEFINITIONS[0]?.frameIdHex || '0x18FEEE00');
@@ -117,9 +133,24 @@ export function DbcFrameInspector() {
     }
   }, [isDemoMode, selectedAssetId]);
 
+  const fetchCommissioning = useCallback(async () => {
+    if (isDemoMode || !selectedAssetId) { setCommissioning(null); return; }
+    const token = AuthClient.getSession().token;
+    if (!token) return;
+    setIsLoadingCommissioning(true);
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+      const res = await fetch(`${apiUrl}/maintenance/commissioning-check?assetId=${encodeURIComponent(selectedAssetId)}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setCommissioning(await res.json());
+    } finally {
+      setIsLoadingCommissioning(false);
+    }
+  }, [isDemoMode, selectedAssetId]);
+
   useEffect(() => {
     if (mode === 'LIVE_STREAM') fetchLiveFrames();
-  }, [mode, fetchLiveFrames]);
+    else if (mode === 'COMMISSIONING') fetchCommissioning();
+  }, [mode, fetchLiveFrames, fetchCommissioning]);
 
   const decodedJ1939 = useMemo(() => decodeRawCanFrame(selectedDbcFrameHex, j1939Payload), [selectedDbcFrameHex, j1939Payload]);
   const decodedObd2 = useMemo(() => decodeObd2Client(obdPayload), [obdPayload]);
@@ -153,13 +184,54 @@ export function DbcFrameInspector() {
           <button type="button" onClick={() => setMode('LIVE_STREAM')} style={tabStyle(mode === 'LIVE_STREAM')}>
             Flux Temps R?el V?hicule
           </button>
+          <button type="button" onClick={() => setMode('COMMISSIONING')} style={tabStyle(mode === 'COMMISSIONING')}>
+            Recette Installation (60 s)
+          </button>
           <button type="button" onClick={() => setMode('SANDBOX')} style={tabStyle(mode === 'SANDBOX')}>
             Laboratoire Manuel (OBD-II / J1939 / JSON)
           </button>
         </div>
       </div>
 
-      {mode === 'LIVE_STREAM' ? (
+      {mode === 'COMMISSIONING' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+            <select value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} style={{ background: 'var(--df-bg-surface-2)', border: '1px solid var(--df-border-medium)', borderRadius: '6px', color: 'var(--df-text-main)', fontSize: '12.5px', padding: '6px 10px', minWidth: '240px' }}>
+              {fleet.map((v) => <option key={v.id} value={v.id}>{v.registrationNumber} ? {v.make} {v.model}</option>)}
+            </select>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              {commissioning && (
+                <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '12px', fontWeight: 700, padding: '4px 10px', borderRadius: '6px', background: commissioning.overallStatus === 'CERTIFIED' ? 'var(--df-status-ok-bg)' : 'var(--df-status-warning-bg)', color: commissioning.overallStatus === 'CERTIFIED' ? 'var(--df-status-ok)' : 'var(--df-status-warning)' }}>
+                  Recette : {commissioning.scorePct}% ({commissioning.overallStatus})
+                </span>
+              )}
+              <button type="button" onClick={fetchCommissioning} disabled={isLoadingCommissioning} style={tabStyle(true)}>
+                {isLoadingCommissioning ? 'V?rification...' : 'Relancer la recette'}
+              </button>
+            </div>
+          </div>
+          {commissioning && commissioning.checks.length > 0 ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '10px' }}>
+              {commissioning.checks.map((c) => (
+                <div key={c.key} style={{ background: 'var(--df-bg-base)', border: '1px solid var(--df-border-subtle)', borderRadius: '8px', padding: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <strong style={{ fontSize: '12.5px', color: 'var(--df-text-main)' }}>{c.label}</strong>
+                    <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: c.passed ? 'var(--df-status-ok-bg)' : 'var(--df-status-critical-bg)', color: c.passed ? 'var(--df-status-ok)' : 'var(--df-status-critical)' }}>
+                      {c.passed ? 'OK' : 'MANQUANT'}
+                    </span>
+                  </div>
+                  <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '12px', color: 'var(--df-brand-primary)', marginTop: '6px' }}>{c.measuredValue}</div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--df-text-muted)', marginTop: '4px' }}>{c.detail}</div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ padding: '20px', textAlign: 'center', color: 'var(--df-text-muted)', fontSize: '13px' }}>
+              {isLoadingCommissioning ? 'Contr?le des 6 signaux vitaux en cours...' : 'S?lectionnez un actif r?el pour lancer la recette d?installation.'}
+            </div>
+          )}
+        </div>
+      ) : mode === 'LIVE_STREAM' ? (
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 280px' }}>

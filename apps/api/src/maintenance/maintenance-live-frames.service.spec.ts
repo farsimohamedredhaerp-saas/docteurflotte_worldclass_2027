@@ -43,4 +43,34 @@ describe('MaintenanceLiveFramesService (GET /maintenance/live-frames)', () => {
     expect(res.frames[0].odometerDeltaKm).toBe(12.5);
     expect(res.frames[0].dtcCodes).toEqual(['P0087']);
   });
+
+  it('valide la recette 60s ? 100% quand les 6 signaux vitaux sont re?us sans DTC', async () => {
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('FROM assets a')) {
+        return { rows: [{ id: 'a1', code: '06940-312-44', unique_id: '356938035643809', model: 'OBD-II' }] };
+      }
+      if (sql.includes('FROM telemetry_events')) {
+        return {
+          rows: [{
+            time: '2026-11-30T13:45:00.000Z',
+            ignition_on: true,
+            odometer_km: 600405,
+            engine_rpm: 820,
+            battery_mv: 14200,
+            fuel_level_pct: 70,
+            dtc_codes: [],
+          }],
+        };
+      }
+      return { rows: [] };
+    });
+
+    const svc = new MaintenanceLiveFramesService(createMockDb(query));
+    const res = await svc.getCommissioningCheck('tenant-1', 'a1');
+
+    expect(res.overallStatus).toBe('CERTIFIED');
+    expect(res.scorePct).toBe(100);
+    expect(res.checks).toHaveLength(6);
+    expect(res.checks.every((c) => c.passed)).toBe(true);
+  });
 });
