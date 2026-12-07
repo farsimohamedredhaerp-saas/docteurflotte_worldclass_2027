@@ -8,6 +8,7 @@ import {
   IconZap,
   IconRefreshCw,
   IconX,
+  IconShieldCheck,
 } from '@/components/navigation/TechIcons';
 import type { DecisionsTab } from '../types';
 
@@ -20,6 +21,7 @@ interface DecisionsHeaderProps {
   isEvaluatingDispatch: boolean;
   onEvaluateMaintenance: () => void;
   onEvaluateDispatch: () => void;
+  onRefreshControlChain?: () => void;
 }
 
 export function DecisionsHeader({
@@ -31,6 +33,7 @@ export function DecisionsHeader({
   isEvaluatingDispatch,
   onEvaluateMaintenance,
   onEvaluateDispatch,
+  onRefreshControlChain,
 }: DecisionsHeaderProps) {
   return (
     <>
@@ -117,7 +120,7 @@ export function DecisionsHeader({
                 </>
               )}
             </Button>
-          ) : (
+          ) : activeTab === 'DISPATCH' ? (
             <Button
               variant="primary"
               onClick={onEvaluateDispatch}
@@ -135,6 +138,14 @@ export function DecisionsHeader({
                 </>
               )}
             </Button>
+          ) : (
+            <Button
+              variant="primary"
+              onClick={() => onRefreshControlChain?.()}
+            >
+              <IconRefreshCw size={14} className="inline mr-1" />
+              Actualiser la chaîne 9 étapes
+            </Button>
           )}
         </div>
       </div>
@@ -146,6 +157,7 @@ export function DecisionsHeader({
           marginBottom: '2rem',
           borderBottom: '1px solid var(--df-border-subtle)',
           paddingBottom: '0.5rem',
+          flexWrap: 'wrap',
         }}
       >
         <button
@@ -185,6 +197,25 @@ export function DecisionsHeader({
           }}
         >
           <IconZap size={16} /> Moteur Décisionnel de Dispatch ADS (Gate 5)
+        </button>
+        <button
+          type="button"
+          onClick={() => onTabChange('CONTROL_CHAIN')}
+          style={{
+            padding: '0.6rem 1.25rem',
+            borderRadius: 'var(--df-radius-md)',
+            border: 'none',
+            background: activeTab === 'CONTROL_CHAIN' ? 'var(--df-primary)' : 'transparent',
+            color: activeTab === 'CONTROL_CHAIN' ? '#fff' : 'var(--df-text-secondary)',
+            fontWeight: 700,
+            fontSize: '0.85rem',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <IconShieldCheck size={16} /> Chaîne Opposable &amp; TDOE (Gates 1&ndash;8)
         </button>
       </div>
     </>

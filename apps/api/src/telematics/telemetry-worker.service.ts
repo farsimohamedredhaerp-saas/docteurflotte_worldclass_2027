@@ -195,8 +195,17 @@ export class TelemetryWorkerService implements OnModuleDestroy {
       if (this.storage) {
         const resolved = await this.storage.resolveImeiToVehicle(imei);
         if (!resolved) {
-          this.metrics.recordWebhookRejected(job.provider, 'UNRESOLVED_DEVICE');
-          throw new Error(`Device mapping not found for IMEI: ${imei}`);
+          const diag =
+            typeof this.storage.resolveImeiDiagnostic === 'function'
+              ? await this.storage.resolveImeiDiagnostic(imei)
+              : null;
+          this.metrics.recordWebhookRejected(
+            job.provider,
+            diag?.status === 'DB_ERROR' ? 'DB_ERROR' : 'UNRESOLVED_DEVICE',
+          );
+          throw new Error(
+            diag?.messageFr || `Module GPS ${imei} non embarqué sur un véhicule actif.`,
+          );
         }
         tenantId = resolved.tenantId;
         vehicleId = resolved.vehicleId;

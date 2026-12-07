@@ -195,15 +195,26 @@ export class TelemetryIngestionController {
 
     const resolved = await this.storage.resolveImeiToVehicle(imei);
     if (!resolved) {
+      const diag =
+        typeof this.storage.resolveImeiDiagnostic === 'function'
+          ? await this.storage.resolveImeiDiagnostic(imei)
+          : null;
+      if (diag?.status === 'DB_ERROR') {
+        throw new ServiceUnavailableException(diag.messageFr);
+      }
+      const quarantineReason = diag?.status || 'UNBOUND_OR_UNKNOWN_DEVICE';
+      const detailMessage =
+        diag?.messageFr || `Module GPS ${imei} non embarqué ou non provisionné sur un véhicule actif.`;
       await this.evidenceService
         ?.quarantineTelemetry({
           provider: 'TRACCAR',
+          tenantId: diag?.tenantId,
           externalDeviceId: imei,
-          quarantineReason: 'UNBOUND_OR_UNKNOWN_DEVICE',
+          quarantineReason,
           rawPayload: payload as unknown as Record<string, unknown>,
         })
         .catch(() => null);
-      throw new HttpException(`IMEI non provisionné : ${imei}`, HttpStatus.NOT_FOUND);
+      throw new HttpException(detailMessage, HttpStatus.NOT_FOUND);
     }
 
     let event = this.normalizer.fromTraccarWebhook(
@@ -313,17 +324,28 @@ export class TelemetryIngestionController {
 
       const resolved = await this.storage.resolveImeiToVehicle(imei);
       if (!resolved) {
+        const diag =
+          typeof this.storage.resolveImeiDiagnostic === 'function'
+            ? await this.storage.resolveImeiDiagnostic(imei)
+            : null;
+        if (diag?.status === 'DB_ERROR') {
+          throw new ServiceUnavailableException(diag.messageFr);
+        }
         rejectedUnboundCount++;
+        const quarantineReason = diag?.status || 'UNBOUND_OR_UNKNOWN_DEVICE';
         await this.evidenceService
           ?.quarantineTelemetry({
             provider: 'FLESPI',
+            tenantId: diag?.tenantId,
             externalDeviceId: imei,
-            quarantineReason: 'UNBOUND_OR_UNKNOWN_DEVICE',
+            quarantineReason,
             rawPayload: msg,
           })
           .catch(() => null);
         this.logger.warn(
-          `Trame Flespi ignorée (boîtier inconnu ou non appairé à un véhicule) pour IMEI ${imei.slice(0, 6)}***`,
+          diag?.messageFr
+            ? `Trame Flespi ignorée : ${diag.messageFr}`
+            : `Trame Flespi ignorée (module GPS non embarqué sur un véhicule ou inconnu) pour IMEI ${imei.slice(0, 6)}***`,
         );
         continue;
       }

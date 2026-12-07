@@ -10,7 +10,7 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { DecisionsService, DecisionActor } from './decisions.service';
+import { DecisionsService, DecisionActor, OperationalFaultType } from './decisions.service';
 import {
   SignalRuleEvaluationResult,
   SignalRuleExecutionRecord,
@@ -57,6 +57,47 @@ export class DecisionsController {
     @Query('status') status?: DecisionStatus,
   ): Promise<DecisionRecommendation[]> {
     return this.decisionsService.listDecisions(req.tenantId, status);
+  }
+
+  @Get('tdoe')
+  async getLiveTdoe(@Req() req: AuthenticatedRequest) {
+    return this.decisionsService.getLiveTdoeSummary(req.tenantId);
+  }
+
+  @Get('operational-faults')
+  async listOperationalFaults(
+    @Req() req: AuthenticatedRequest,
+    @Query('limit') limit?: string,
+  ) {
+    return this.decisionsService.listOperationalFaults(
+      req.tenantId,
+      limit ? parseInt(limit, 10) : 50,
+    );
+  }
+
+  @Post('operational-faults')
+  @Roles(
+    UserRole.PLATFORM_ADMIN,
+    UserRole.TENANT_ADMIN,
+    UserRole.FLEET_MANAGER,
+    UserRole.MAINTENANCE_SUPERVISOR,
+  )
+  async recordOperationalFault(
+    @Req() req: AuthenticatedRequest,
+    @Body()
+    body: {
+      faultType: OperationalFaultType;
+      relatedDecisionId?: string | null;
+      relatedWorkOrderId?: string | null;
+      assetId?: string | null;
+      descriptionFr: string;
+    },
+  ) {
+    return this.decisionsService.recordOperationalFault(
+      req.tenantId,
+      body,
+      this.extractActor(req),
+    );
   }
 
   @Get('rule-manifest')

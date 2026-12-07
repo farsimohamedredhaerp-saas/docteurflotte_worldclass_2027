@@ -108,6 +108,10 @@ export class OemScraperService implements OnModuleDestroy {
   constructor(@Optional() private readonly databaseService?: DatabaseService) {}
 
   private getPgPool(): Pool {
+    const managedPool = this.databaseService?.getPool?.();
+    if (managedPool) {
+      return managedPool;
+    }
     if (!this.pgPool) {
       const dbUrl =
         process.env.DATABASE_RUNTIME_URL ||

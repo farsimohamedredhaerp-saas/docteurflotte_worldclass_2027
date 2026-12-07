@@ -55,6 +55,54 @@ export interface TelemetryFrame {
   ignition_on: boolean;
   /** Masse totale statique ou estimée (kg) */
   vehicle_mass_kg: number;
+  /** Pression différentielle / colmatage filtre à air (kPa - SPN 107) */
+  air_filter_dp_kpa?: number | null;
+  /** Température des gaz d'échappement amont FAP (°C - SPN 3242) */
+  exhaust_temp_c?: number | null;
+  /** Couple ralentisseur (%) (SPN 520) */
+  retarder_torque_pct?: number | null;
+  /** Couple moteur réel (%) (SPN 513) */
+  engine_torque_pct?: number | null;
+  /** Engagement ventilateur (%) (SPN 977) */
+  fan_engagement_pct?: number | null;
+  /** Température huile boîte/pont (°C - SPN 177) */
+  transmission_oil_temp_c?: number | null;
+  /** Pente topographique Valhalla (%) */
+  road_grade_pct?: number | null;
+  /** Code Wilaya Algérie (1..58) pour calibration climatique/poussière */
+  wilaya_code?: number | null;
+}
+
+export type WilayaGeoZone =
+  | 'LITTORAL_URBAIN'
+  | 'TELL_MONTAGNE'
+  | 'HAUTS_PLATEAUX_STEPPE'
+  | 'GRAND_SUD_SAHARA';
+
+const GRAND_SUD_WILAYAS = new Set([1, 8, 11, 30, 33, 37, 39, 47, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+const HAUTS_PLATEAUX_WILAYAS = new Set([3, 4, 7, 12, 14, 17, 20, 28, 32, 34, 38, 45]);
+const TELL_MONTAGNE_WILAYAS = new Set([2, 5, 6, 10, 15, 18, 19, 24, 25, 26, 40, 41, 43, 44, 48]);
+
+/**
+ * Résout le facteur d'empoussièrement siliceux κ_wilaya et la zone géoclimatique (58 Wilayas).
+ */
+export function resolveWilayaCalibration(wilayaCode?: number | null): {
+  zone: WilayaGeoZone;
+  dustFactor: number;
+} {
+  if (!wilayaCode || !Number.isFinite(wilayaCode)) {
+    return { zone: 'LITTORAL_URBAIN', dustFactor: 1.05 };
+  }
+  if (GRAND_SUD_WILAYAS.has(wilayaCode)) {
+    return { zone: 'GRAND_SUD_SAHARA', dustFactor: 1.75 };
+  }
+  if (HAUTS_PLATEAUX_WILAYAS.has(wilayaCode)) {
+    return { zone: 'HAUTS_PLATEAUX_STEPPE', dustFactor: 1.45 };
+  }
+  if (TELL_MONTAGNE_WILAYAS.has(wilayaCode)) {
+    return { zone: 'TELL_MONTAGNE', dustFactor: 1.18 };
+  }
+  return { zone: 'LITTORAL_URBAIN', dustFactor: 1.05 };
 }
 
 // ============================================================================
@@ -161,19 +209,29 @@ export interface VehiclePhysicsState {
 
   // Module 1
   oilEquivalentHours: number;
+  oilThermalContribution?: number;
+  oilFuelContribution?: number;
+  oilAbrasionContribution?: number;
 
   // Module 2
   batteryRiEwmaOhms: number;
   lastCrankVMin: number | null;
+  batteryRi25History?: number[];
+  batteryRiDriftMilliOhms?: number;
 
   // Module 3
   theoreticalCoolantTempC: number;
   ewmaThermalResidueC: number;
+  previousCoolantTempC?: number | null;
+  coolantMaxSlopeCPerS?: number;
+  radiatorFoulingIndex?: number;
+  headGasketInstabilityFlag?: boolean;
 
   // Module 4
   cumulativeBrakeEnergyJoules: number;
   estimatedDiscTempC: number;
   brakePadWearVolumeMm3: number;
+  brakeRetarderSavedJoules?: number;
 
   // Module 5
   dpfSootMassGrams: number;
@@ -194,6 +252,8 @@ export interface VehiclePhysicsState {
 
   // Module 9
   cumulativeClutchEnergyJoules: number;
+  transmissionThermalResidueC?: number;
+  drivetrainThermalDamage?: number;
 
   // Module 10
   railPressureRollingBuffer: number[];

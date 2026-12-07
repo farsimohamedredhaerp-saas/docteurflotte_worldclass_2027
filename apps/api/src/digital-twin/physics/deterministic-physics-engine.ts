@@ -9,6 +9,7 @@ import {
   VehiclePhysicsConfig,
   VehiclePhysicsState,
   OrganId,
+  resolveWilayaCalibration,
 } from '@docteurflotte/contracts';
 import { OnlineRainflowCounter } from './online-rainflow';
 
@@ -27,13 +28,23 @@ export class DeterministicPhysicsEngine {
     return {
       lastTimestamp: 0,
       oilEquivalentHours: 0,
+      oilThermalContribution: 0,
+      oilFuelContribution: 0,
+      oilAbrasionContribution: 0,
       batteryRiEwmaOhms: config.riNewOhms,
       lastCrankVMin: null,
+      batteryRi25History: [],
+      batteryRiDriftMilliOhms: 0,
       theoreticalCoolantTempC: 85.0,
       ewmaThermalResidueC: 0.0,
+      previousCoolantTempC: null,
+      coolantMaxSlopeCPerS: 0,
+      radiatorFoulingIndex: 0,
+      headGasketInstabilityFlag: false,
       cumulativeBrakeEnergyJoules: 0,
       estimatedDiscTempC: 40.0,
       brakePadWearVolumeMm3: 0,
+      brakeRetarderSavedJoules: 0,
       dpfSootMassGrams: 0,
       dpfAshMassGrams: 0,
       dpfHydraulicResistance: config.hydraulicResistanceNew,
@@ -44,6 +55,8 @@ export class DeterministicPhysicsEngine {
       accumulatedChassisFatigueDamage: 0,
       currentTreadDepthMm: config.treadDepthInitialMm,
       cumulativeClutchEnergyJoules: 0,
+      transmissionThermalResidueC: 0,
+      drivetrainThermalDamage: 0,
       railPressureRollingBuffer: [],
       stftRollingBuffer: [],
       chraBodyTempC: 90.0,
@@ -123,16 +136,37 @@ export class DeterministicPhysicsEngine {
       alternatorBelt: degBelt,
     };
 
+    const oilSum =
+      (nextState.oilThermalContribution || 0) +
+      (nextState.oilFuelContribution || 0) +
+      (nextState.oilAbrasionContribution || 0);
+    const oilThermalSharePct = oilSum > 0 ? Math.round(((nextState.oilThermalContribution || 0) / oilSum) * 100) : 0;
+    const oilFuelSharePct = oilSum > 0 ? Math.round(((nextState.oilFuelContribution || 0) / oilSum) * 100) : 0;
+    const oilAbrasionSharePct = oilSum > 0 ? Math.max(0, 100 - oilThermalSharePct - oilFuelSharePct) : 0;
+
+    const wilayaCalib = resolveWilayaCalibration(frame.wilaya_code);
+
     const metrics: Record<string, number | boolean | string> = {
       oilEquivalentHours: Number(nextState.oilEquivalentHours.toFixed(2)),
+      oilThermalSharePct,
+      oilFuelSharePct,
+      oilAbrasionSharePct,
+      wilayaGeoZone: wilayaCalib.zone,
+      wilayaDustFactor: wilayaCalib.dustFactor,
       batteryRiEwmaMilliOhms: Number((nextState.batteryRiEwmaOhms * 1000).toFixed(2)),
+      batteryRiDriftMilliOhmsPerSample: Number((nextState.batteryRiDriftMilliOhms || 0).toFixed(3)),
       thermalResidueC: Number(nextState.ewmaThermalResidueC.toFixed(2)),
+      radiatorFoulingIndex: Number((nextState.radiatorFoulingIndex || 0).toFixed(2)),
+      headGasketInstabilityFlag: Boolean(nextState.headGasketInstabilityFlag),
       discTempC: Number(nextState.estimatedDiscTempC.toFixed(1)),
+      brakeRetarderSavedKj: Number(((nextState.brakeRetarderSavedJoules || 0) / 1000).toFixed(1)),
       dpfSootGrams: Number(nextState.dpfSootMassGrams.toFixed(1)),
+      dpfAshGrams: Number(nextState.dpfAshMassGrams.toFixed(4)),
       fuelCusumLiters: Number(nextState.fuelCusumSMinusLiters.toFixed(2)),
       fuelSiphonAlert: nextState.fuelSiphonAlertActive,
       treadDepthMm: Number(nextState.currentTreadDepthMm.toFixed(2)),
       clutchEnergyMj: Number((nextState.cumulativeClutchEnergyJoules / 1e6).toFixed(2)),
+      transmissionThermalResidueC: Number((nextState.transmissionThermalResidueC || 0).toFixed(2)),
       turboTempC: Number(nextState.chraBodyTempC.toFixed(1)),
       beltRevolutionsM: Number((nextState.accumulatedBeltRevolutions / 1e6).toFixed(2)),
     };
@@ -165,24 +199,40 @@ export class DeterministicPhysicsEngine {
     const tRefK = 100.0 + 273.15; // 373.15 K
     const tOilK = oilTempC + 273.15;
 
-    // Facteur d'accélération thermique Arrhenius k(T)
+    // Facteur d'accélération thermique Arrhenius k_th(T)
     const exponent = (config.eaArrheniusJPerMol / config.rGasConstant) * (1.0 / tRefK - 1.0 / tOilK);
     const kThermal = Math.exp(Math.max(-2.0, Math.min(4.5, exponent)));
 
-    // Facteur de cisaillement mécanique sous charge
+    // Facteur charge / débit carburant (SPN 183) + pénalité ralenti froid
     const rpmRatio = Math.max(0.1, frame.rpm / Math.max(1, config.rpmNominal));
     const loadRatio = Math.max(0.0, Math.min(1.0, frame.engine_load_pct / 100.0));
-    const betaLoad = 1.0 + config.c1LoadFactor * rpmRatio * loadRatio;
+    const nomFuelRate = frame.vehicle_mass_kg > 5000 ? 30.0 : 9.0;
+    const fuelFactor = Math.max(0.0, frame.fuel_rate_lh / nomFuelRate);
+    const coldIdlePenalty = frame.speed_kmh < 2.0 && frame.coolant_temp_c < 70.0 ? 0.25 : 0.0;
+    const kFuel = config.c1LoadFactor * (0.5 * rpmRatio * loadRatio + 0.5 * fuelFactor) * (1.0 + coldIdlePenalty);
 
-    // Incrément d'heures équivalentes de vieillissement
-    const deltaHours = (kThermal * betaLoad * dt) / 3600.0;
-    state.oilEquivalentHours += deltaHours;
+    // Facteur abrasion / contamination (58 Wilayas + colmatage filtre à air SPN 107)
+    const { dustFactor } = resolveWilayaCalibration(frame.wilaya_code);
+    const filterRatio = Math.max(0.0, Math.min(1.5, (frame.air_filter_dp_kpa || 0) / 5.0));
+    const kAbrasion = 0.08 * dustFactor * (1.0 + 0.6 * filterRatio);
+
+    const dtHours = dt / 3600.0;
+    const deltaThermal = kThermal * dtHours;
+    const deltaFuel = kThermal * kFuel * dtHours;
+    const deltaAbrasion = kAbrasion * dtHours;
+
+    state.oilThermalContribution = (state.oilThermalContribution || 0) + deltaThermal;
+    state.oilFuelContribution = (state.oilFuelContribution || 0) + deltaFuel;
+    state.oilAbrasionContribution = (state.oilAbrasionContribution || 0) + deltaAbrasion;
+
+    // Incrément d'heures équivalentes de vieillissement (somme additive exacte)
+    state.oilEquivalentHours += deltaThermal + deltaFuel + deltaAbrasion;
 
     return Math.max(0.0, Math.min(1.0, state.oilEquivalentHours / config.nominalDrainIntervalHours));
   }
 
   // ==========================================================================
-  // MODULE 2 : SANTÉ BATTERIE (CRANKING & RÉSISTANCE INTERNE)
+  // MODULE 2 : SANTÉ BATTERIE (IMPÉDANCE NORMALISÉE 25°C & DÉRIVE TEMPORELLE)
   // ==========================================================================
   private computeBatteryHealth(
     state: VehiclePhysicsState,
@@ -196,16 +246,28 @@ export class DeterministicPhysicsEngine {
     if (frame.cranking_v_min != null && frame.cranking_v_min > 4.0 && frame.cranking_v_min !== state.lastCrankVMin) {
       state.lastCrankVMin = frame.cranking_v_min;
 
-      // Correction thermique : γ_T * (20 - T_amb)
+      // Impédance corrigée en température + normalisation à 25°C contre l'illusion thermique saharienne
       const vCorr = frame.cranking_v_min + config.gammaTempCoeff * (20.0 - frame.ambient_temp_c);
-      const measuredRi = Math.max(0.001, (vRestNominal - vCorr) / config.nominalCrankingCurrentA);
+      const rawRi = Math.max(0.001, (vRestNominal - vCorr) / config.nominalCrankingCurrentA);
+      const saharaCorrection =
+        frame.ambient_temp_c > 25.0 ? Math.exp(0.015 * (frame.ambient_temp_c - 25.0)) : 1.0;
+      const measuredRi25 = rawRi * saharaCorrection;
 
-      // Si premier démarrage enregistré, initialiser directement à measuredRi
+      // Si premier démarrage enregistré, initialiser directement à measuredRi25
       if (state.batteryRiEwmaOhms === config.riNewOhms) {
-        state.batteryRiEwmaOhms = measuredRi;
+        state.batteryRiEwmaOhms = measuredRi25;
       } else {
         state.batteryRiEwmaOhms =
-          config.ewmaLambdaBattery * measuredRi + (1.0 - config.ewmaLambdaBattery) * state.batteryRiEwmaOhms;
+          config.ewmaLambdaBattery * measuredRi25 + (1.0 - config.ewmaLambdaBattery) * state.batteryRiEwmaOhms;
+      }
+
+      const hist = state.batteryRi25History ? [...state.batteryRi25History] : [];
+      hist.push(state.batteryRiEwmaOhms);
+      if (hist.length > 14) hist.shift();
+      state.batteryRi25History = hist;
+      if (hist.length >= 2) {
+        state.batteryRiDriftMilliOhms =
+          ((hist[hist.length - 1] - hist[0]) * 1000.0) / (hist.length - 1);
       }
     }
 
@@ -255,6 +317,22 @@ export class DeterministicPhysicsEngine {
     state.ewmaThermalResidueC =
       config.ewmaLambdaThermal * residual + (1.0 - config.ewmaLambdaThermal) * state.ewmaThermalResidueC;
 
+    // Indicateur (a) : encrassement radiateur / sable couplé à l'engagement ventilateur (SPN 977)
+    const fanEngagement = Math.max(0.0, Math.min(1.0, (frame.fan_engagement_pct ?? 50.0) / 100.0));
+    state.radiatorFoulingIndex = Math.max(0.0, state.ewmaThermalResidueC * (0.5 + 0.5 * fanEngagement));
+
+    // Indicateur (b) : instabilité thermique rapide (signature joint de culasse)
+    if (state.previousCoolantTempC != null) {
+      const slopeCPerS = Math.abs(measuredCoolant - state.previousCoolantTempC) / Math.max(0.1, dt);
+      state.coolantMaxSlopeCPerS = Math.max(state.coolantMaxSlopeCPerS || 0, slopeCPerS);
+      const oilTemp = frame.oil_temp_c ?? measuredCoolant;
+      const diffOilWater = Math.abs(oilTemp - measuredCoolant);
+      if (slopeCPerS > 0.45 && diffOilWater > 18.0) {
+        state.headGasketInstabilityFlag = true;
+      }
+    }
+    state.previousCoolantTempC = measuredCoolant;
+
     // Pénalité déterministe d'ébullition si dépassement de seuil critique
     const overheatPenalty = measuredCoolant > config.coolantCriticalTempC ? 0.50 : 0.0;
     const rawDeg = state.ewmaThermalResidueC / config.deltaTMaxToleratedC + overheatPenalty;
@@ -263,7 +341,7 @@ export class DeterministicPhysicsEngine {
   }
 
   // ==========================================================================
-  // MODULE 4 : FREINS (LOI D'ARCHARD MODIFIÉE)
+  // MODULE 4 : FREINS (ARCHARD NON-LINÉAIRE + VALHALLA + RALENTISSEUR SPN 520)
   // ==========================================================================
   private computeBrakeTribology(
     state: VehiclePhysicsState,
@@ -273,13 +351,19 @@ export class DeterministicPhysicsEngine {
   ): number {
     const vMs = Math.max(0.0, frame.speed_kmh / 3.6);
     const axDecel = -frame.imu_ax; // positif si décélération
+    const gradeSin = Math.sin(Math.atan((frame.road_grade_pct || 0) / 100.0));
 
-    if (axDecel > config.engineBrakingMaxDecelMs2 && vMs > 0.5) {
+    if ((axDecel > config.engineBrakingMaxDecelMs2 || gradeSin < -0.02) && vMs > 0.5) {
       const mass = Math.max(800, frame.vehicle_mass_kg);
-      const fInertia = mass * axDecel;
+      const fInertia = Math.max(0.0, mass * axDecel);
+      const fGrade = gradeSin < 0 ? mass * 9.81 * Math.abs(gradeSin) : 0.0;
       const fAero = 0.5 * 1.225 * config.cxDragCoeffArea * (vMs * vMs);
       const fEngineBrake = mass * config.engineBrakingMaxDecelMs2;
-      const fBrake = Math.max(0.0, fInertia - fAero - fEngineBrake);
+      const retarderRatio = Math.max(0.0, Math.min(1.0, (frame.retarder_torque_pct || 0) / 100.0));
+      const fRetarder = retarderRatio * mass * 0.65;
+      state.brakeRetarderSavedJoules = (state.brakeRetarderSavedJoules || 0) + fRetarder * vMs * dt;
+
+      const fBrake = Math.max(0.0, fInertia + fGrade - fAero - fEngineBrake - fRetarder);
 
       const pBrake = fBrake * vMs;
       const deltaEnergyJ = pBrake * dt;
@@ -296,9 +380,11 @@ export class DeterministicPhysicsEngine {
         Math.min(750.0, state.estimatedDiscTempC + deltaTempIn - deltaTempOut),
       );
 
-      // Volume d'usure d'Archard thermo-sensible
-      const tempFactor = 1.0 + Math.max(0.0, (state.estimatedDiscTempC - 200.0) / 150.0);
-      const kArchard = config.archardWearCoeffM3PerJ * tempFactor;
+      // Volume d'usure d'Archard non-linéaire (échauffement > 280°C + abrasion poussière Wilaya)
+      const { dustFactor } = resolveWilayaCalibration(frame.wilaya_code);
+      const tempFactor = Math.exp(Math.min(2.0, Math.max(0.0, state.estimatedDiscTempC - 280.0) / 120.0));
+      const abrasionFactor = 1.0 + 0.15 * (dustFactor - 1.0);
+      const kArchard = config.archardWearCoeffM3PerJ * tempFactor * abrasionFactor;
       const deltaVolumeMm3 = kArchard * deltaEnergyJ * 1e9;
       state.brakePadWearVolumeMm3 += deltaVolumeMm3;
     } else {
@@ -313,7 +399,7 @@ export class DeterministicPhysicsEngine {
   }
 
   // ==========================================================================
-  // MODULE 5 : FILTRE À PARTICULES DPF (DARCY-FORCHHEIMER & MASSE)
+  // MODULE 5 : FILTRE À PARTICULES DPF (DARCY CORRIGÉ & SUIE / CENDRES)
   // ==========================================================================
   private computeDpfFilter(
     state: VehiclePhysicsState,
@@ -321,13 +407,15 @@ export class DeterministicPhysicsEngine {
     config: VehiclePhysicsConfig,
     dt: number,
   ): number {
-    const tExhaustK = Math.max(150.0, frame.coolant_temp_c * 2.8) + 273.15;
+    const exhaustTempC = frame.exhaust_temp_c != null ? frame.exhaust_temp_c : Math.max(150.0, frame.coolant_temp_c * 2.8);
+    const tExhaustK = Math.max(150.0, exhaustTempC) + 273.15;
     const qExhaustM3s = (Math.max(1.0, frame.maf_gs) / 1.225) * (tExhaustK / 293.15) * 1e-3;
+    const viscosityRatio = Math.pow(tExhaustK / 293.15, 0.7);
 
-    // Résistance hydraulique de Darcy
-    state.dpfHydraulicResistance = frame.dpf_delta_p_kpa / Math.max(0.005, qExhaustM3s);
+    // Résistance hydraulique normalisée par débit volumique réel et viscosité gaz
+    state.dpfHydraulicResistance = frame.dpf_delta_p_kpa / Math.max(0.005, qExhaustM3s * viscosityRatio);
 
-    // Bilan massique suie (génération vs régénération passive)
+    // Bilan massique dissocié : suie réversible vs cendres cumulatives irréversibles
     if (frame.ignition_on && frame.rpm > 300) {
       const sootGen = config.sootGenerationCoeff * (frame.rpm / 1000.0) * (frame.engine_load_pct / 100.0);
       const sootOxidation = tExhaustK > 773.15
@@ -336,13 +424,19 @@ export class DeterministicPhysicsEngine {
 
       const deltaSoot = (sootGen - sootOxidation) * dt;
       state.dpfSootMassGrams = Math.max(0.0, Math.min(config.sootMaxGrams * 1.5, state.dpfSootMassGrams + deltaSoot));
+
+      // Cendres cumulatives (distance + dégradation huile moteur)
+      const distanceKm = (Math.max(0.0, frame.speed_kmh) * dt) / 3600.0;
+      const oilWearFactor = 1.0 + Math.min(1.0, state.oilEquivalentHours / config.nominalDrainIntervalHours);
+      state.dpfAshMassGrams += distanceKm * 0.0025 * oilWearFactor;
     }
 
     const sootRatio = state.dpfSootMassGrams / config.sootMaxGrams;
+    const ashRatio = state.dpfAshMassGrams / Math.max(10.0, config.sootMaxGrams * 1.5);
     const rSpan = config.hydraulicResistanceClogged - config.hydraulicResistanceNew;
     const resistanceRatio = (state.dpfHydraulicResistance - config.hydraulicResistanceNew) / Math.max(0.01, rSpan);
 
-    return Math.max(0.0, Math.min(1.0, Math.max(sootRatio, resistanceRatio)));
+    return Math.max(0.0, Math.min(1.0, Math.max(sootRatio + 0.3 * ashRatio, resistanceRatio)));
   }
 
   // ==========================================================================
@@ -485,7 +579,8 @@ export class DeterministicPhysicsEngine {
       // Si le rapport n'est pas verrouillé et qu'une charge motrice est appliquée => patinage
       if (!isGearLocked && frame.engine_load_pct > 15.0) {
         const nominalMaxTorque = frame.vehicle_mass_kg > 5000 ? 2100.0 : 380.0;
-        const currentTorque = (frame.engine_load_pct / 100.0) * nominalMaxTorque;
+        const torquePct = frame.engine_torque_pct ?? frame.engine_load_pct;
+        const currentTorque = (torquePct / 100.0) * nominalMaxTorque;
         const slipSpeedRadS = Math.abs(omegaEngine - omegaWheel * nearestRatio);
         const pClutch = currentTorque * slipSpeedRadS;
 
@@ -493,7 +588,27 @@ export class DeterministicPhysicsEngine {
       }
     }
 
-    return Math.max(0.0, Math.min(1.0, state.cumulativeClutchEnergyJoules / config.maxClutchDissipationJoules));
+    // Volet (b) : dégradation thermique du film d'huile boîte/pont 80W90 (SPN 177)
+    if (frame.transmission_oil_temp_c != null) {
+      const nominalGearTemp =
+        frame.ambient_temp_c +
+        22.0 +
+        (frame.engine_load_pct / 100.0) * 28.0 +
+        Math.abs((frame.road_grade_pct || 0) / 100.0) * 18.0;
+      const resGear = Math.max(0.0, frame.transmission_oil_temp_c - nominalGearTemp);
+      state.transmissionThermalResidueC =
+        0.2 * resGear + 0.8 * (state.transmissionThermalResidueC || 0);
+      const oilStress = frame.transmission_oil_temp_c > 110.0
+        ? ((frame.transmission_oil_temp_c - 110.0) / 25.0) * (dt / 3600.0)
+        : 0.0;
+      state.drivetrainThermalDamage = Math.min(
+        1.0,
+        (state.drivetrainThermalDamage || 0) + oilStress + (state.transmissionThermalResidueC > 12.0 ? 0.0005 * dt : 0),
+      );
+    }
+
+    const slipDeg = state.cumulativeClutchEnergyJoules / config.maxClutchDissipationJoules;
+    return Math.max(0.0, Math.min(1.0, Math.max(slipDeg, state.drivetrainThermalDamage || 0)));
   }
 
   // ==========================================================================

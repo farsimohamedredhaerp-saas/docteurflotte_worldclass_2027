@@ -403,4 +403,53 @@ describe('Gate 2 — Signal & Rule Governance', () => {
       'df_engine_rules_evaluations_total{rule_code="RULE_T04_IDLE_WASTE",scope_level="TENANT",status="VIOLATION"} 1',
     );
   });
+
+  it('DecisionsService.getLiveTdoeSummary et recordOperationalFault agrègent tdoe_by_tenant et operational_fault_ledger', async () => {
+    const mockRuleExec = {
+      getPersistedTdoeSnapshot: jest.fn().mockResolvedValue({
+        tenantId: TENANT_UUID,
+        emittedCount: 20,
+        actionedCount: 18,
+        faultCount: 1,
+        computedAt: '2026-12-04T08:00:00.000Z',
+      }),
+    };
+    const mockClient = {
+      query: jest.fn().mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'fault-1',
+            tenant_id: TENANT_UUID,
+            fault_type: 'UNFOUNDED_FRAUD_ACCUSATION',
+            related_decision_id: SIGNAL_UUID,
+            related_work_order_id: null,
+            asset_id: ASSET_UUID,
+            description_fr: 'Capteur carburant décalibré vérifié en atelier.',
+            reported_by_user_id: null,
+            reported_at: '2026-12-04T08:05:00.000Z',
+            resolved_at: null,
+            is_contested: false,
+          },
+        ],
+      }),
+    };
+    const mockDb = { withTenantContext: jest.fn(async (_t, cb) => cb(mockClient)) };
+    const decisionsService = new DecisionsService(mockDb as any, mockRuleExec as any);
+
+    const tdoe = await decisionsService.getLiveTdoeSummary(TENANT_UUID);
+    expect(tdoe.emittedCount).toBe(20);
+    expect(tdoe.actionedCount).toBe(18);
+    expect(tdoe.operationalFaultCount).toBe(1);
+    expect(tdoe.tdoeRatio).toBeCloseTo(0.85, 2);
+    expect(tdoe.isTargetAchieved).toBe(true);
+
+    const fault = await decisionsService.recordOperationalFault(TENANT_UUID, {
+      faultType: 'UNFOUNDED_FRAUD_ACCUSATION' as any,
+      relatedDecisionId: SIGNAL_UUID,
+      assetId: ASSET_UUID,
+      descriptionFr: 'Capteur carburant décalibré vérifié en atelier.',
+    });
+    expect(fault.id).toBe('fault-1');
+    expect(fault.faultType).toBe('UNFOUNDED_FRAUD_ACCUSATION');
+  });
 });

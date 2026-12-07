@@ -163,6 +163,12 @@ export async function getSimulationTmdData() {
   };
 }
 
+export async function getSimulationControlChainData() {
+  const mod = await import('./control-chain.mock');
+  return mod.MOCK_SANDBOX_CONTROL_CHAIN;
+}
+
+
 
 
 

@@ -159,7 +159,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
             }
             const devRuntimePass =
               this.configService.get<string>('DATABASE_RUNTIME_PASSWORD')?.trim() ||
-              crypto.randomBytes(24).toString('hex');
+              crypto
+                .createHmac('sha256', migrationConnectionString)
+                .update('df_runtime_app_local_dev_v1')
+                .digest('hex')
+                .slice(0, 48);
             const escapedPass = devRuntimePass.replace(/'/g, "''");
             await client.query(
               `ALTER ROLE df_runtime_app WITH LOGIN PASSWORD '${escapedPass}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT`,

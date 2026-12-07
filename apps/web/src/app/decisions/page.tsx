@@ -6,9 +6,11 @@ import { Navbar } from '@/components/navigation/Navbar';
 import { CalculationProofModal } from '@/components/decisions';
 import { useDecisionsFilters } from './hooks/useDecisionsFilters';
 import { useDecisionsData } from './hooks/useDecisionsData';
+import { useControlChainData } from './hooks/useControlChainData';
 import { DecisionsHeader } from './components/DecisionsHeader';
 import { MaintenanceDecisionsView } from './components/MaintenanceDecisionsView';
 import { DispatchAdsView } from './components/DispatchAdsView';
+import { ControlChainGovernanceView } from './components/ControlChainGovernanceView';
 import DecisionsLoading from './loading';
 
 const LegacyDecisionsPage = dynamic(
@@ -19,6 +21,7 @@ const LegacyDecisionsPage = dynamic(
 function DecisionsCockpitContent() {
   const { activeTab, setActiveTab, selectedUrgency, setSelectedUrgency } = useDecisionsFilters();
   const data = useDecisionsData(selectedUrgency);
+  const controlChain = useControlChainData(data.setNotification);
 
   return (
     <>
@@ -33,6 +36,7 @@ function DecisionsCockpitContent() {
           isEvaluatingDispatch={data.isEvaluatingDispatch}
           onEvaluateMaintenance={data.handleEvaluate}
           onEvaluateDispatch={() => data.handleEvaluateDispatch()}
+          onRefreshControlChain={controlChain.refresh}
         />
 
         {activeTab === 'MAINTENANCE' ? (
@@ -52,7 +56,7 @@ function DecisionsCockpitContent() {
             onApproveDecision={data.handleApprove}
             onDismissDecision={data.handleDismiss}
           />
-        ) : (
+        ) : activeTab === 'DISPATCH' ? (
           <DispatchAdsView
             simScenario={data.simScenario}
             onSelectScenario={data.setSimScenario}
@@ -60,6 +64,19 @@ function DecisionsCockpitContent() {
             onEvaluateDispatch={data.handleEvaluateDispatch}
             dispatchResult={data.dispatchResult}
             onOpenDispatchProof={data.handleOpenDispatchProof}
+          />
+        ) : (
+          <ControlChainGovernanceView
+            snapshot={controlChain.snapshot}
+            isLoading={controlChain.isLoading}
+            busyActionId={controlChain.busyActionId}
+            onRefresh={controlChain.refresh}
+            onVerifyEvidence={controlChain.handleVerifyEvidence}
+            onVerifyCausality={controlChain.handleVerifyCausality}
+            onTransitionCase={controlChain.handleTransitionCase}
+            onProcessOutbox={controlChain.handleProcessOutbox}
+            onValidateReview={controlChain.handleValidateReview}
+            onDecideRuleChange={controlChain.handleDecideRuleChange}
           />
         )}
       </div>

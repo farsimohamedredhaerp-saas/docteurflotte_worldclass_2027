@@ -238,6 +238,59 @@ describe('TelemetryIngestionController — authentification des webhooks', () =>
     expect(storage.persistCanonicalEventBatch).not.toHaveBeenCalled();
   });
 
+  it('retourne 503 ServiceUnavailable si la base de données échoue lors de la résolution IMEI (pas de fausse quarantaine)', async () => {
+    process.env.NODE_ENV = 'development';
+    const storageWithDiag = {
+      ...storage,
+      resolveImeiToVehicle: jest.fn().mockResolvedValue(null),
+      resolveImeiDiagnostic: jest.fn().mockResolvedValue({
+        status: 'DB_ERROR',
+        errorCode: '28P01',
+        errorMessage: 'password authentication failed for user "df_runtime_app"',
+        messageFr: 'Erreur base de données lors de la vérification du boîtier.',
+      }),
+    };
+    const evidenceMock = { quarantineTelemetry: jest.fn() };
+    const ctrl = new TelemetryIngestionController(normalizer as any, storageWithDiag as any, evidenceMock as any);
+
+    await expect(
+      ctrl.ingestTraccarWebhook({ device: { uniqueId: '168L1E2026008201' } } as any, undefined),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(evidenceMock.quarantineTelemetry).not.toHaveBeenCalled();
+  });
+
+  it('quarantaine avec raison explicite DEVICE_NOT_MOUNTED_ON_VEHICLE quand le module est attribué mais non embarqué', async () => {
+    process.env.NODE_ENV = 'development';
+    const storageWithDiag = {
+      ...storage,
+      resolveImeiToVehicle: jest.fn().mockResolvedValue(null),
+      resolveImeiDiagnostic: jest.fn().mockResolvedValue({
+        status: 'DEVICE_NOT_MOUNTED_ON_VEHICLE',
+        tenantId: 't-1',
+        deviceId: 'dev-1',
+        messageFr: 'Module GPS 168L1E2026008201 attribué à l organisation mais non embarqué sur un véhicule actif.',
+      }),
+    };
+    const evidenceMock = { quarantineTelemetry: jest.fn().mockResolvedValue(null) };
+    const ctrl = new TelemetryIngestionController(normalizer as any, storageWithDiag as any, evidenceMock as any);
+
+    const res = await ctrl.ingestFlespiFailoverStream(
+      [{ ident: '168L1E2026008201', timestamp: 1795781100, 'position.latitude': 36.75, 'position.longitude': 3.05 }],
+      undefined,
+      undefined,
+    );
+
+    expect(res).toEqual([]);
+    expect(evidenceMock.quarantineTelemetry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'FLESPI',
+        tenantId: 't-1',
+        externalDeviceId: '168L1E2026008201',
+        quarantineReason: 'DEVICE_NOT_MOUNTED_ON_VEHICLE',
+      }),
+    );
+  });
+
   it('valide le token Flespi configuré via Admin DB (hash SHA-256) même sans variable .env', async () => {
     process.env.NODE_ENV = 'production';
     const dbToken = 'df_admin_configured_secret_token_2027';

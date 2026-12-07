@@ -1,0 +1,159 @@
+diff --git a/apps/api/src/decisions/decisions.module.ts b/apps/api/src/decisions/decisions.module.ts
+index 01c3f43..746c892 100644
+--- a/apps/api/src/decisions/decisions.module.ts
++++ b/apps/api/src/decisions/decisions.module.ts
+@@ -6,11 +6,12 @@ import { ActuarialArbitrageService } from './services/actuarial-arbitrage.servic
+ import { SignalRuleExecutionService } from './services/signal-rule-execution.service';
+ import { DecisionGovernanceService } from './services/decision-governance.service';
+ import { DatabaseModule } from '../database/database.module';
++import { MaintenanceModule } from '../maintenance/maintenance.module';
+ import { AuthModule } from '../auth/auth.module';
+ 
+ @Global()
+ @Module({
+-  imports: [DatabaseModule, AuthModule],
++  imports: [DatabaseModule, MaintenanceModule, AuthModule],
+   controllers: [DecisionsController],
+   providers: [
+     DecisionsService,
+diff --git a/apps/api/src/decisions/decisions.controller.ts b/apps/api/src/decisions/decisions.controller.ts
+index 51ee31a..4c0b399 100644
+--- a/apps/api/src/decisions/decisions.controller.ts
++++ b/apps/api/src/decisions/decisions.controller.ts
+@@ -102,7 +102,7 @@ export class DecisionsController {
+   )
+   async evaluateDispatch(
+     @Req() req: AuthenticatedRequest,
+-    @Body() body: { scenario?: string; assetId?: string; missionId?: string } = {},
++    @Body() body: { scenario?: string; assetId?: string; missionId?: string; distanceKm?: number } = {},
+   ) {
+     if (!this.governanceService) {
+       throw new UnauthorizedException('Service de gouvernance dispatch indisponible.');
+diff --git a/apps/api/src/decisions/services/decision-governance.service.ts b/apps/api/src/decisions/services/decision-governance.service.ts
+index 84dc3d9..cd24c32 100644
+--- a/apps/api/src/decisions/services/decision-governance.service.ts
++++ b/apps/api/src/decisions/services/decision-governance.service.ts
+@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
+ import { PoolClient } from 'pg';
+ import { WorkOrderPriority, WorkOrderStatus } from '@docteurflotte/contracts';
+ import { DatabaseService, runInTenantContext } from '../../database/database.service';
++import { MaintenanceFleetRulService, FleetRulAssetRecord } from '../../maintenance/maintenance-fleet-rul.service';
+ import { DispatchDecisionResult, WorkOrderGenerated } from '../../fleet-intelligence/dto/dispatch-decision.dto';
+ 
+ export type DecisionHistoryActionType =
+@@ -300,7 +301,7 @@ export class DecisionGovernanceService {
+   async evaluateTenantDispatch(
+     tenantId: string,
+     actor: GovernanceActor,
+-    dto: { scenario?: string; assetId?: string; missionId?: string } = {},
++    dto: { scenario?: string; assetId?: string; missionId?: string; distanceKm?: number } = {},
+   ): Promise<DispatchDecisionResult & { decisionRecordId?: string; decisionCode?: string }> {
+     if (!this.db) {
+       throw new Error('DatabaseService est requis pour évaluer le dispatch réel du tenant.');
+@@ -364,6 +365,21 @@ export class DecisionGovernanceService {
+         await client.query('ROLLBACK TO SAVEPOINT sp_dvir_dispatch_check').catch(() => null);
+       }
+ 
++      // Couplage RUL Maintenance 5.0 : charger les RUL réels de la flotte si disponibles
++      const rulByAssetId = new Map<string, FleetRulAssetRecord>();
++      if (this.fleetRulService) {
++        try {
++          const fleetRul = await this.fleetRulService.getFleetRul(tenantId);
++          for (const ra of fleetRul.assets || []) {
++            rulByAssetId.set(ra.id, ra);
++          }
++        } catch {
++          // Fail-open uniquement si le calcul RUL échoue, les contrôles SQL directs restent actifs
++        }
++      }
++
++      const requiredDistanceKm = Math.max(1000, Number(dto.distanceKm || 0));
++
+       const targetAsset =
+         (dto.assetId ? assets.find((a) => a.id === dto.assetId) : undefined) || assets[0];
+ 
+@@ -380,6 +396,25 @@ export class DecisionGovernanceService {
+         if (next && curr >= next) {
+           reasons.push(`Échéance maintenance dépassée (${curr} >= ${next}).`);
+         }
++
++        const rulAsset = rulByAssetId.get(a.id);
++        if (rulAsset) {
++          for (const [subName, subRul] of Object.entries(rulAsset.subsystems || {})) {
++            if (!subRul) continue;
++            const isCriticalStatus = subRul.status === 'CRITICAL_OVERDUE';
++            const isLowHours = subRul.rulRemainingHours !== null && subRul.rulRemainingHours <= 25;
++            const isLowKm = subRul.rulRemainingKm !== null && subRul.rulRemainingKm <= requiredDistanceKm;
++            if (isCriticalStatus || isLowHours || isLowKm) {
++              reasons.push(
++                `RUL critique sur ${subName} (${subRul.rulRemainingHours?.toFixed(1) ?? '--'} h / ${subRul.rulRemainingKm?.toFixed(0) ?? '--'} km restants) : affectation longue distance bloquée.`,
++              );
++              break;
++            }
++          }
++          if (Array.isArray(rulAsset.activeDtcs) && rulAsset.activeDtcs.length > 0) {
++            reasons.push(`Codes défaut actifs détectés (${rulAsset.activeDtcs.join(', ')}) : contrôle atelier requis avant mission.`);
++          }
++        }
+         return { ok: reasons.length === 0, reasons };
+       };
+ 
+diff --git a/apps/api/src/decisions/gate5-decision-governance.spec.ts b/apps/api/src/decisions/gate5-decision-governance.spec.ts
+index 7fe3570..991ba99 100644
+--- a/apps/api/src/decisions/gate5-decision-governance.spec.ts
++++ b/apps/api/src/decisions/gate5-decision-governance.spec.ts
+@@ -263,4 +263,54 @@ describe('Gate 5 — Decision Governance & Dispatch Persistence', () => {
+     expect(result.violationsDetected).toHaveLength(1);
+     expect(result.decisionRecordId).toBe('77777777-7777-4777-8777-777777777777');
+   });
++
++  it('evaluateTenantDispatch bloque un actif en RUL critique longue distance et substitue vers un actif sain', async () => {
++    const mockClient = {
++      query: jest
++        .fn()
++        .mockResolvedValueOnce({
++          rows: [
++            { id: ASSET_UUID_1, code: 'PL-16-001', name: 'Tracteur RUL Critique', status: 'OPERATIONAL', current_meter_value: 100000, next_maintenance_meter_value: 120000 },
++            { id: ASSET_UUID_2, code: 'PL-16-002', name: 'Tracteur Sain', status: 'OPERATIONAL', current_meter_value: 50000, next_maintenance_meter_value: 120000 },
++          ],
++        })
++        .mockResolvedValueOnce({ rows: [] })
++        .mockResolvedValueOnce({ rows: [] })
++        .mockResolvedValueOnce({ rows: [] })
++        .mockResolvedValueOnce({ rows: [{ id: '88888888-8888-4888-8888-888888888888' }] }),
++    };
++    const mockDb = { withTenantContext: jest.fn(async (_t, cb) => cb(mockClient)) };
++    const mockFleetRul = {
++      getFleetRul: jest.fn().mockResolvedValue({
++        assets: [
++          {
++            id: ASSET_UUID_1,
++            activeDtcs: [],
++            subsystems: {
++              BRAKES_APS: { status: 'CRITICAL_OVERDUE', rulRemainingHours: 12, rulRemainingKm: 400 },
++            },
++          },
++          {
++            id: ASSET_UUID_2,
++            activeDtcs: [],
++            subsystems: {
++              BRAKES_APS: { status: 'OPTIMAL', rulRemainingHours: 450, rulRemainingKm: 25000 },
++            },
++          },
++        ],
++      }),
++    };
++
++    const gov = new DecisionGovernanceService(mockDb as any, undefined, undefined, mockFleetRul as any);
++    const result = await gov.evaluateTenantDispatch(
++      TENANT_UUID,
++      { userId: USER_REQ, email: 'ops@nexttransit.dz', role: UserRole.OPERATOR },
++      { assetId: ASSET_UUID_1, distanceKm: 1200 },
++    );
++
++    expect(result.decisionOutcome).toBe('SUBSTITUTED_AUTOMATICALLY');
++    expect(result.assignedVehicleId).toBe(ASSET_UUID_2);
++    expect(result.violationsDetected[0].gate).toBe('PREDICTIVE_VHI_RUL');
++    expect(result.violationsDetected[0].messageFr).toContain('RUL critique sur BRAKES_APS');
++  });
+ });

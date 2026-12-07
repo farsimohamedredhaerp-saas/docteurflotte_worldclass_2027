@@ -195,8 +195,14 @@ export function TelematicsDevicesTab({
                         Rejeté{binding.rejectionReason ? ` : ${binding.rejectionReason}` : ''}
                       </span>
                     </div>
+                  ) : binding && approval === BindingApprovalStatus.APPROVED && !binding.isActive ? (
+                    <span style={{ color: 'var(--df-text-muted)', fontStyle: 'italic' }}>
+                      Dissocié (module non embarqué sur véhicule)
+                    </span>
                   ) : (
-                    <span style={{ color: 'var(--df-text-faint)', fontStyle: 'italic' }}>Non affecté</span>
+                    <span style={{ color: 'var(--df-text-faint)', fontStyle: 'italic' }}>
+                      Non embarqué sur véhicule
+                    </span>
                   )}
                 </td>
                 <td style={{ padding: '1rem', textAlign: 'right' }}>

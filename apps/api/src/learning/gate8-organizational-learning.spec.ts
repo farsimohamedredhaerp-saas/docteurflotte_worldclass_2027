@@ -183,4 +183,63 @@ describe('Gate 8 — Organizational Learning (Unit / Mocked DB)', () => {
     expect(approved.approvalVersion).toBe(2);
     expect(approved.autoApplyForbidden).toBe(true);
   });
+
+  it('liste les revues post-intervention et les demandes de changement de règle sous contexte tenant', async () => {
+    const now = '2026-12-04T08:00:00.000Z';
+    const mockClient = {
+      query: jest
+        .fn()
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: REVIEW_UUID,
+              review_code: 'REV-20261204-001',
+              tenant_id: TENANT_UUID,
+              outcome_id: OUTCOME_UUID,
+              asset_id: ASSET_UUID,
+              component_domain: 'MOTEUR',
+              root_cause_category: 'THERMAL_DRIFT',
+              root_cause_analysis_fr: 'Radiateur obstrué par poussière saharienne.',
+              lessons_learned_fr: 'Nettoyage soufflage tous les 5000 km Sud.',
+              improvement_proposals: [],
+              is_recurring_failure: true,
+              recurrence_count: 2,
+              status: 'VALIDATED',
+              created_at: now,
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: RCR_UUID,
+              request_code: 'RCR-20261204-001',
+              tenant_id: TENANT_UUID,
+              review_id: REVIEW_UUID,
+              outcome_id: OUTCOME_UUID,
+              rule_id: 'RULE_T01_CUSUM',
+              current_rule_version: '1.0',
+              proposed_rule_version: '1.1',
+              proposed_changes: { cusum_threshold_h_liters: 14 },
+              justification_fr: 'Réduction faux positifs route RN1.',
+              origin_source: 'HUMAN_REVIEW',
+              auto_apply_forbidden: true,
+              status: 'PROPOSED',
+              approval_version: 1,
+              created_at: now,
+            },
+          ],
+        }),
+    };
+    const mockDb = { withTenantContext: jest.fn(async (_t, cb) => cb(mockClient)) };
+    const svc = new LearningService(mockDb as any);
+
+    const reviews = await svc.listReviews(TENANT_UUID, { status: 'VALIDATED' });
+    const changes = await svc.listRuleChanges(TENANT_UUID, { ruleId: 'RULE_T01_CUSUM' });
+
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0].reviewCode).toBe('REV-20261204-001');
+    expect(changes).toHaveLength(1);
+    expect(changes[0].autoApplyForbidden).toBe(true);
+  });
 });

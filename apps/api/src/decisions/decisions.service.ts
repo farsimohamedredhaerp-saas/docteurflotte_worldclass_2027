@@ -950,4 +950,114 @@ export class DecisionsService {
       isCriticalBreach,
     };
   }
+
+  /**
+   * Expose le score TDOE temps réel depuis la vue persistée `tdoe_by_tenant` (Gate 2).
+   */
+  async getLiveTdoeSummary(tenantId: string) {
+    const snapshot = this.ruleExecutionService
+      ? await this.ruleExecutionService.getPersistedTdoeSnapshot(tenantId)
+      : {
+          tenantId,
+          emittedCount: 0,
+          actionedCount: 0,
+          faultCount: 0,
+          computedAt: new Date().toISOString(),
+        };
+
+    const score = this.calculateTdoe(
+      snapshot.emittedCount,
+      snapshot.actionedCount,
+      snapshot.faultCount,
+    );
+
+    return {
+      ...score,
+      tenantId,
+      computedAt: snapshot.computedAt,
+    };
+  }
+
+  /**
+   * Liste les fautes opérationnelles enregistrées dans `operational_fault_ledger` (sous RLS).
+   */
+  async listOperationalFaults(tenantId: string, limit = 50) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    return this.db.withTenantContext(tenantId, async (client) => {
+      const res = await client.query(
+        `SELECT * FROM operational_fault_ledger
+         WHERE tenant_id = $1::uuid
+         ORDER BY reported_at DESC
+         LIMIT $2`,
+        [tenantId, safeLimit],
+      );
+      return res.rows.map((r) => ({
+        id: r.id,
+        tenantId: r.tenant_id,
+        faultType: r.fault_type as OperationalFaultType,
+        relatedDecisionId: r.related_decision_id ?? null,
+        relatedWorkOrderId: r.related_work_order_id ?? null,
+        assetId: r.asset_id ?? null,
+        descriptionFr: r.description_fr,
+        reportedByUserId: r.reported_by_user_id ?? null,
+        reportedAt: r.reported_at instanceof Date ? r.reported_at.toISOString() : String(r.reported_at),
+        resolvedAt: r.resolved_at ? (r.resolved_at instanceof Date ? r.resolved_at.toISOString() : String(r.resolved_at)) : null,
+        isContested: Boolean(r.is_contested),
+      }));
+    });
+  }
+
+  /**
+   * Enregistre une faute opérationnelle validée (impacte le calcul TDOE).
+   */
+  async recordOperationalFault(
+    tenantId: string,
+    dto: {
+      faultType: OperationalFaultType;
+      relatedDecisionId?: string | null;
+      relatedWorkOrderId?: string | null;
+      assetId?: string | null;
+      descriptionFr: string;
+    },
+    actor?: DecisionActor,
+  ) {
+    if (!dto.descriptionFr || dto.descriptionFr.trim().length < 5) {
+      throw new BadRequestException('Une description détaillée de la faute opérationnelle est requise.');
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const normalizeUuid = (v?: string | null) => (v && uuidRegex.test(v) ? v : null);
+
+    return this.db.withTenantContext(tenantId, async (client) => {
+      const res = await client.query(
+        `INSERT INTO operational_fault_ledger (
+           tenant_id, fault_type, related_decision_id, related_work_order_id,
+           asset_id, description_fr, reported_by_user_id
+         ) VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6, $7::uuid)
+         RETURNING *`,
+        [
+          tenantId,
+          dto.faultType,
+          normalizeUuid(dto.relatedDecisionId),
+          normalizeUuid(dto.relatedWorkOrderId),
+          normalizeUuid(dto.assetId),
+          dto.descriptionFr.trim(),
+          normalizeUuid(actor?.userId),
+        ],
+      );
+      const r = res.rows[0];
+      return {
+        id: r.id,
+        tenantId: r.tenant_id,
+        faultType: r.fault_type as OperationalFaultType,
+        relatedDecisionId: r.related_decision_id ?? null,
+        relatedWorkOrderId: r.related_work_order_id ?? null,
+        assetId: r.asset_id ?? null,
+        descriptionFr: r.description_fr,
+        reportedByUserId: r.reported_by_user_id ?? null,
+        reportedAt: r.reported_at instanceof Date ? r.reported_at.toISOString() : String(r.reported_at),
+        resolvedAt: null,
+        isContested: Boolean(r.is_contested),
+      };
+    });
+  }
 }

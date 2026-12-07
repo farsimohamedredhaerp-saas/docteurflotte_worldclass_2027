@@ -18,6 +18,26 @@ export interface ResolvedImeiBinding {
   targetTable?: 'assets' | 'vehicles';
 }
 
+export type ImeiDiagnosticStatus =
+  | 'BOUND'
+  | 'DEVICE_NOT_MOUNTED_ON_VEHICLE'
+  | 'PENDING_ADMIN_APPROVAL'
+  | 'DEVICE_DISABLED'
+  | 'UNKNOWN_IMEI'
+  | 'AMBIGUOUS_BINDING'
+  | 'DB_ERROR';
+
+export interface ImeiResolutionDiagnostic {
+  status: ImeiDiagnosticStatus;
+  binding?: ResolvedImeiBinding;
+  deviceId?: string;
+  tenantId?: string;
+  deviceStatus?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  messageFr: string;
+}
+
 export interface GatewayRuntimeConfig {
   providerType: string;
   ingestionEnabled: boolean;
@@ -109,6 +129,10 @@ export class TelemetryStorageService implements OnModuleDestroy {
   }
 
   private getPgPool(): Pool {
+    const managedPool = this.databaseService?.getPool?.();
+    if (managedPool) {
+      return managedPool;
+    }
     if (!this.pgPool) {
       const dbUrl =
         process.env.DATABASE_RUNTIME_URL ||
@@ -123,6 +147,22 @@ export class TelemetryStorageService implements OnModuleDestroy {
       });
     }
     return this.pgPool;
+  }
+
+  private resetFallbackPoolIfFatal(err: unknown): void {
+    if (!this.pgPool) return;
+    const code = (err as { code?: string } | null)?.code;
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      code === '28P01' ||
+      code === '57P01' ||
+      code === 'ECONNREFUSED' ||
+      /password authentication failed/i.test(msg)
+    ) {
+      const stale = this.pgPool;
+      this.pgPool = null;
+      stale.end().catch(() => null);
+    }
   }
 
   async onModuleDestroy() {
@@ -391,14 +431,33 @@ export class TelemetryStorageService implements OnModuleDestroy {
   }
 
   async resolveImeiToVehicle(imei: string): Promise<ResolvedImeiBinding | null> {
+    const diag = await this.resolveImeiDiagnostic(imei);
+    return diag.status === 'BOUND' && diag.binding ? diag.binding : null;
+  }
+
+  /**
+   * Résout un IMEI vers son véhicule actif ou retourne un diagnostic précis
+   * distinguant une erreur d'infrastructure PostgreSQL d'un boîtier non embarqué,
+   * en attente de validation Admin SaaS, désactivé ou inconnu.
+   */
+  async resolveImeiDiagnostic(imei: string): Promise<ImeiResolutionDiagnostic> {
     const normalizedImei = imei?.trim();
     if (!normalizedImei || normalizedImei.length < 3) {
-      return null;
+      return {
+        status: 'UNKNOWN_IMEI',
+        messageFr: 'Identifiant IMEI manquant ou invalide.',
+      };
     }
 
     const memCached = this.imeiLookupCache.get(normalizedImei);
     if (memCached && memCached.expiresAt > Date.now()) {
-      return memCached.value;
+      if (memCached.value) {
+        return {
+          status: 'BOUND',
+          binding: memCached.value,
+          messageFr: 'Boîtier embarqué et appairé à un actif.',
+        };
+      }
     }
 
     const cacheKey = `lookup:imei:${normalizedImei}`;
@@ -408,7 +467,11 @@ export class TelemetryStorageService implements OnModuleDestroy {
         if (cached) {
           const parsed = JSON.parse(cached) as ResolvedImeiBinding;
           this.setImeiL1Cache(normalizedImei, parsed, 30_000);
-          return parsed;
+          return {
+            status: 'BOUND',
+            binding: parsed,
+            messageFr: 'Boîtier embarqué et appairé à un actif.',
+          };
         }
       }
 
@@ -444,7 +507,10 @@ export class TelemetryStorageService implements OnModuleDestroy {
           this.logger.warn(
             `SÉCURITÉ : IMEI ${normalizedImei.slice(0, 6)}*** résolu vers plusieurs actifs/tenants actifs — rejet fail-closed.`,
           );
-          return null;
+          return {
+            status: 'AMBIGUOUS_BINDING',
+            messageFr: `Conflit multi-actifs détecté pour le boîtier ${normalizedImei} (rejet fail-closed).`,
+          };
         }
 
         if (assetBindingRes.rowCount === 1) {
@@ -464,7 +530,11 @@ export class TelemetryStorageService implements OnModuleDestroy {
           if (this.redis.status === 'ready') {
             await this.redis.setex(cacheKey, 60, JSON.stringify(resolved)).catch(() => null);
           }
-          return resolved;
+          return {
+            status: 'BOUND',
+            binding: resolved,
+            messageFr: 'Boîtier embarqué et appairé à un actif.',
+          };
         }
 
         // 2. Fallback vers la table historique vehicles.device_imei
@@ -473,24 +543,88 @@ export class TelemetryStorageService implements OnModuleDestroy {
            FROM vehicles WHERE device_imei = $1 LIMIT 2;`,
           [normalizedImei],
         );
+
+        if ((vehicleRes.rowCount ?? 0) === 1) {
+          await client.query('COMMIT');
+          const { tenantId, vehicleId } = vehicleRes.rows[0] as { tenantId: string; vehicleId: string };
+          const resolved: ResolvedImeiBinding = {
+            tenantId,
+            vehicleId,
+            targetTable: 'vehicles',
+          };
+          this.setImeiL1Cache(normalizedImei, resolved, 30_000);
+          if (this.redis.status === 'ready') {
+            await this.redis.setex(cacheKey, 60, JSON.stringify(resolved)).catch(() => null);
+          }
+          return {
+            status: 'BOUND',
+            binding: resolved,
+            messageFr: 'Boîtier rattaché via registre historique véhicule.',
+          };
+        }
+
+        // 3. Diagnostic fin : le module existe-t-il dans telematics_devices sans être embarqué ?
+        const devDiagRes = await client.query<{
+          deviceId: string;
+          tenantId: string;
+          status: string;
+          approvalStatus: string | null;
+          isActive: boolean | null;
+        }>(
+          `SELECT
+             d.id::text AS "deviceId",
+             d.tenant_id::text AS "tenantId",
+             COALESCE(d.status, 'ONLINE') AS "status",
+             b.approval_status AS "approvalStatus",
+             b.is_active AS "isActive"
+           FROM telematics_devices d
+           LEFT JOIN asset_device_bindings b
+             ON b.device_id = d.id
+            AND b.tenant_id = d.tenant_id
+           WHERE d.unique_id = $1
+           ORDER BY b.created_at DESC NULLS LAST
+           LIMIT 1;`,
+          [normalizedImei],
+        );
         await client.query('COMMIT');
+        this.setImeiL1Cache(normalizedImei, null, 5_000);
 
-        if ((vehicleRes.rowCount ?? 0) !== 1) {
-          this.setImeiL1Cache(normalizedImei, null, 5_000);
-          return null;
+        if ((devDiagRes.rowCount ?? 0) === 0) {
+          return {
+            status: 'UNKNOWN_IMEI',
+            messageFr: `Boîtier GPS inconnu (${normalizedImei}) : non attribué par l'administrateur SaaS.`,
+          };
         }
 
-        const { tenantId, vehicleId } = vehicleRes.rows[0] as { tenantId: string; vehicleId: string };
-        const resolved: ResolvedImeiBinding = {
-          tenantId,
-          vehicleId,
-          targetTable: 'vehicles',
+        const dev = devDiagRes.rows[0];
+        const devStatusUpper = String(dev.status || 'ONLINE').toUpperCase();
+        if (['DISABLED', 'INACTIVE', 'REVOKED'].includes(devStatusUpper)) {
+          return {
+            status: 'DEVICE_DISABLED',
+            deviceId: dev.deviceId,
+            tenantId: dev.tenantId,
+            deviceStatus: devStatusUpper,
+            messageFr: `Module GPS ${normalizedImei} désactivé ou révoqué (statut : ${devStatusUpper}).`,
+          };
+        }
+
+        if (dev.approvalStatus === 'PENDING_ADMIN_APPROVAL') {
+          return {
+            status: 'PENDING_ADMIN_APPROVAL',
+            deviceId: dev.deviceId,
+            tenantId: dev.tenantId,
+            deviceStatus: devStatusUpper,
+            messageFr: `Module GPS ${normalizedImei} en attente de validation réglementaire par l'Admin SaaS.`,
+          };
+        }
+
+        return {
+          status: 'DEVICE_NOT_MOUNTED_ON_VEHICLE',
+          deviceId: dev.deviceId,
+          tenantId: dev.tenantId,
+          deviceStatus: devStatusUpper,
+          messageFr: `Module GPS ${normalizedImei} attribué à l'organisation mais non embarqué sur un véhicule actif.`,
         };
-        this.setImeiL1Cache(normalizedImei, resolved, 30_000);
-        if (this.redis.status === 'ready') {
-          await this.redis.setex(cacheKey, 60, JSON.stringify(resolved)).catch(() => null);
-        }
-        return resolved;
       } catch (dbErr) {
         await client.query('ROLLBACK').catch(() => null);
         throw dbErr;
@@ -498,9 +632,18 @@ export class TelemetryStorageService implements OnModuleDestroy {
         client.release();
       }
     } catch (err: unknown) {
+      this.resetFallbackPoolIfFatal(err);
+      const errorCode = (err as { code?: string } | null)?.code;
       const msg = err instanceof Error ? err.message : String(err);
-      this.logger.warn(`Fallback résolution IMEI hors-ligne pour ${normalizedImei}: ${msg}`);
-      return null;
+      this.logger.error(
+        `[ERREUR POSTGRESQL] Échec résolution boîtier ${normalizedImei} (code=${errorCode || 'UNKNOWN'}) — vérifier DATABASE_RUNTIME_URL / rôle df_runtime_app : ${msg}`,
+      );
+      return {
+        status: 'DB_ERROR',
+        errorCode,
+        errorMessage: msg,
+        messageFr: `Erreur base de données lors de la vérification du boîtier ${normalizedImei} (${msg}).`,
+      };
     }
   }
 

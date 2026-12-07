@@ -174,6 +174,12 @@ const FEATURE_CATEGORIES: FeatureCategory[] = [
         href: '/decisions',
         badge: 'ACTIF',
       },
+      {
+        title: 'Chaîne Opposable & TDOE (Gates 1-8)',
+        desc: 'Preuves P1-P5, Rule Manifest, corrélations, cas de contrôle SLA, Outbox & apprentissage R18.',
+        href: '/decisions?tab=CONTROL_CHAIN',
+        badge: 'GATES 1-8',
+      },
     ],
   },
   {

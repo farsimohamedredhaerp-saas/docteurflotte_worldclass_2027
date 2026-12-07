@@ -530,4 +530,76 @@ export class LearningService {
       };
     });
   }
+
+  /**
+   * Liste les revues post-intervention (RCA & leçons apprises) du tenant (sous RLS).
+   */
+  async listReviews(
+    tenantId: string,
+    filter: { status?: string; limit?: number } = {},
+  ): Promise<PostInterventionReviewRecord[]> {
+    if (!this.db) {
+      throw new Error('DatabaseService est requis pour lister les revues.');
+    }
+
+    const limit = Math.min(Math.max(Number(filter.limit) || 50, 1), 200);
+    const conditions = ['tenant_id = $1::uuid'];
+    const params: unknown[] = [tenantId];
+
+    if (filter.status) {
+      params.push(filter.status);
+      conditions.push(`status = $${params.length}`);
+    }
+
+    params.push(limit);
+
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      const res = await client.query(
+        `SELECT * FROM learning_post_intervention_reviews
+         WHERE ${conditions.join(' AND ')}
+         ORDER BY created_at DESC
+         LIMIT $${params.length}`,
+        params,
+      );
+      return res.rows.map((r) => this.mapReview(r));
+    });
+  }
+
+  /**
+   * Liste les demandes versionnées de changement de règle (sous RLS).
+   */
+  async listRuleChanges(
+    tenantId: string,
+    filter: { status?: string; ruleId?: string; limit?: number } = {},
+  ): Promise<RuleChangeRequestRecord[]> {
+    if (!this.db) {
+      throw new Error('DatabaseService est requis pour lister les demandes de changement.');
+    }
+
+    const limit = Math.min(Math.max(Number(filter.limit) || 50, 1), 200);
+    const conditions = ['tenant_id = $1::uuid'];
+    const params: unknown[] = [tenantId];
+
+    if (filter.status) {
+      params.push(filter.status);
+      conditions.push(`status = $${params.length}`);
+    }
+    if (filter.ruleId) {
+      params.push(filter.ruleId);
+      conditions.push(`rule_id = $${params.length}`);
+    }
+
+    params.push(limit);
+
+    return runInTenantContext(this.db, tenantId, async (client) => {
+      const res = await client.query(
+        `SELECT * FROM learning_rule_change_requests
+         WHERE ${conditions.join(' AND ')}
+         ORDER BY created_at DESC
+         LIMIT $${params.length}`,
+        params,
+      );
+      return res.rows.map((r) => this.mapRuleChange(r));
+    });
+  }
 }

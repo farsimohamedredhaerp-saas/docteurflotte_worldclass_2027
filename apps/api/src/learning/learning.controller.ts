@@ -30,6 +30,18 @@ export class LearningController {
     };
   }
 
+  @Get('reviews')
+  async listReviews(
+    @Req() req: AuthenticatedRequest,
+    @Query('status') status?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.learningService.listReviews(req.tenantId, {
+      status,
+      limit: limit ? parseInt(limit, 10) : undefined,
+    });
+  }
+
   @Post('reviews')
   @Roles(
     UserRole.PLATFORM_ADMIN,
@@ -60,6 +72,20 @@ export class LearningController {
   @Roles(UserRole.PLATFORM_ADMIN, UserRole.TENANT_ADMIN, UserRole.FLEET_MANAGER)
   async validateReview(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.learningService.validateReview(req.tenantId, id, this.extractActor(req));
+  }
+
+  @Get('rule-changes')
+  async listRuleChanges(
+    @Req() req: AuthenticatedRequest,
+    @Query('status') status?: string,
+    @Query('ruleId') ruleId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.learningService.listRuleChanges(req.tenantId, {
+      status,
+      ruleId,
+      limit: limit ? parseInt(limit, 10) : undefined,
+    });
   }
 
   @Post('rule-changes')

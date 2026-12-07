@@ -1,7 +1,7 @@
 import type { DispatchDecisionResult } from '@/lib/api-fleet-intelligence';
 import type { CalculationProofData } from '@/components/decisions';
 
-export type DecisionsTab = 'MAINTENANCE' | 'DISPATCH';
+export type DecisionsTab = 'MAINTENANCE' | 'DISPATCH' | 'CONTROL_CHAIN';
 export type UrgencyFilter = 'ALL' | 'danger' | 'warning';
 
 export type SimScenarioId =

@@ -383,4 +383,58 @@ describe('DeterministicPhysicsEngine & VHICalculator (12 Modules & Hard Veto)', 
       expect(report.organDetails.batteryCranking.healthScore).toBeLessThan(90);
     });
   });
+
+  // ==========================================================================
+  // 6. SCÉNARIO 6 : ENRICHISSEMENT XAI & CALIBRATION 58 WILAYAS (SAHARA / KABYLIE)
+  // ==========================================================================
+  describe('Scénario 6 : 6 Lois Enrichies XAI & Calibration 58 Wilayas', () => {
+    it('ventile additivement la dégradation huile (thermique + carburant + abrasion Sahara Ouargla 30) et accumule les cendres FAP', () => {
+      let state = DeterministicPhysicsEngine.createInitialState(truckConfig);
+      const saharaFrame: TelemetryFrame = {
+        timestamp: 1730006000,
+        dt: 10.0,
+        rpm: 1850,
+        speed_kmh: 72.0,
+        engine_load_pct: 82.0,
+        coolant_temp_c: 99.0,
+        oil_temp_c: 114.0,
+        ambient_temp_c: 46.0,
+        battery_voltage_v: 27.6,
+        cranking_v_min: 19.6,
+        map_kpa: 210.0,
+        maf_gs: 180.0,
+        dpf_delta_p_kpa: 3.5,
+        exhaust_temp_c: 420.0,
+        fuel_level_pct: 70.0,
+        fuel_rate_lh: 38.0,
+        rail_pressure_bar: 1800.0,
+        stft_pct: 0,
+        ltft_pct: 0,
+        imu_ax: -1.8,
+        imu_ay: 0,
+        imu_az: 9.81,
+        ignition_on: true,
+        vehicle_mass_kg: 32000,
+        air_filter_dp_kpa: 4.0,
+        retarder_torque_pct: 60.0,
+        fan_engagement_pct: 95.0,
+        transmission_oil_temp_c: 118.0,
+        road_grade_pct: -6.0,
+        wilaya_code: 30, // Ouargla — Grand Sud Sahara
+      };
+
+      const res = engine.step(state, saharaFrame, truckConfig);
+      expect(res.metrics.wilayaGeoZone).toBe('GRAND_SUD_SAHARA');
+      expect(res.metrics.wilayaDustFactor).toBe(1.75);
+      const sumShare =
+        Number(res.metrics.oilThermalSharePct) +
+        Number(res.metrics.oilFuelSharePct) +
+        Number(res.metrics.oilAbrasionSharePct);
+      expect(sumShare).toBe(100);
+      expect(Number(res.metrics.oilAbrasionSharePct)).toBeGreaterThan(0);
+      expect(Number(res.metrics.brakeRetarderSavedKj)).toBeGreaterThan(0);
+      expect(Number(res.metrics.dpfAshGrams)).toBeGreaterThan(0);
+      expect(Number(res.metrics.radiatorFoulingIndex)).toBeGreaterThanOrEqual(0);
+    });
+  });
 });
